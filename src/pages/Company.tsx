@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Bike, ClipboardList, Download, Map as MapIcon, MapPin, Plus, Share2 } from "lucide-react";
 import { command, friendly, useRemote } from "../lib/api";
 import { HomePage } from "./Home";
@@ -6,6 +6,7 @@ import { authConfigured, requireLogin, useAuthState } from "../lib/auth";
 import type { Point } from "../lib/maps";
 import { Link, navigate } from "../lib/router";
 import { ago, COLLECTED, day, enc, ENDED, km, money, newKey, riderStatus, statusText, statusTone, VEHICLES, vehicleLabel, whatsapp, type FleetRider, type Job, type Vehicle, type VehicleType } from "../lib/send";
+import { setWaiting } from "../lib/waiting";
 import { SITE_URL, useSeo } from "../lib/seo";
 import { downloadCsv } from "../lib/csv";
 import type { Mine } from "../components/Layout";
@@ -180,6 +181,7 @@ function CompanyForm({ company, onDone }: { company?: Company; onDone: (id: stri
 function Panel({ id, tab }: { id: string; tab: string }) {
   const base = `/v1/delivery-companies/${enc(id)}`;
   const { data, error, reload } = useRemote<Fleet>(`${base}/fleet`, 10000);
+  useEffect(() => void (data && setWaiting(id, data.waiting)), [id, data]);
   if (!data) return error ? <Notice error={error} retry={reload} /> : <Busy />;
   const { company } = data;
   if (tab === "new" && company.active) return <HomePage company={company} />;
@@ -195,7 +197,6 @@ function Panel({ id, tab }: { id: string; tab: string }) {
       reload();
     }
   };
-  const tabs = [["map", "Live map"], ["vehicles", "Vehicles"], ["riders", "Riders"], ["jobs", data.waiting ? `Jobs (${data.waiting} waiting)` : "Jobs"], ["report", "Report"], ...(company.canManage ? [["settings", "Settings"]] : [])] as [string, string][];
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -208,7 +209,6 @@ function Panel({ id, tab }: { id: string; tab: string }) {
             <Plus className="h-4 w-4" /> New order
           </Link>
         )}
-        <Chips label="Control panel" value={tab} options={tabs} onChange={(t) => navigate(`/company/${enc(id)}${t === "map" ? "" : `/${t}`}`, { replace: true })} />
       </div>
       {error && <Notice error={`Showing the last update. ${error}`} />}
       {!company.active && (
@@ -470,11 +470,9 @@ function RidersTab({ fleet, base, send, reload }: { fleet: Fleet; base: string; 
               <Face src={r.photoUrl} name={r.name} />
               <span className="min-w-36 flex-1">
                 <strong className="block">{r.name}</strong>
-                {!r.profileDone && <span className="block text-sm font-semibold text-deal">Must add a photo and full name first</span>}
+                {!r.profileDone && <span className="block text-sm font-semibold text-deal">Must add a photo, full name and phone first</span>}
                 <span className="text-sm text-muted">
-                  {r.phone}
-                  {r.ratingCount ? `, ${r.rating} stars` : ""}
-                  {r.trips ? `, ${r.trips} ${r.trips === 1 ? "trip" : "trips"}` : ""}
+                  {[r.phone, r.ratingCount && `${r.rating} stars`, r.trips && `${r.trips} ${r.trips === 1 ? "trip" : "trips"}`].filter(Boolean).join(", ")}
                 </span>
               </span>
               <span className="w-32"><Dot status={r.status} /></span>
@@ -529,7 +527,7 @@ function PersonFields({ form, patch }: { form: { name: string; phone: string }; 
 }
 
 function InviteForm({ base, vehicles, onClose, onSaved }: { base: string; vehicles: { value: string; label: string }[]; onClose: () => void; onSaved: () => void }) {
-  const [form, setForm] = useState({ name: "", phone: "", email: "", vehicleId: "" });
+  const [form, setForm] = useState({ name: "", email: "", vehicleId: "" });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const save = async () => {
@@ -548,7 +546,9 @@ function InviteForm({ base, vehicles, onClose, onSaved }: { base: string; vehicl
   return (
     <Dialog title="Invite a rider" onClose={onClose} footer={<Button className="w-full" disabled={busy} onClick={() => void save()}>{busy ? "Creating…" : "Create invitation link"}</Button>}>
       <div className="space-y-4">
-        <PersonFields form={form} patch={(p) => setForm((f) => ({ ...f, ...p }))} />
+        <Field label="Rider's first and last name" hint="They add their own photo and phone number when they join.">
+          <input maxLength={80} value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className={inputClass} />
+        </Field>
         <Field label="Google email" hint="They must sign in with this account to join.">
           <input type="email" inputMode="email" autoCapitalize="none" maxLength={254} placeholder="name@gmail.com" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} className={inputClass} />
         </Field>

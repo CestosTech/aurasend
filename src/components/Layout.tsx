@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bike, Building2, ChevronDown, LogOut, Package, Send, Share, User, UserPen, X } from "lucide-react";
+import { BarChart3, Bike, Building2, ChevronDown, ClipboardList, LogOut, Map as MapIcon, Package, Send, Settings, Share, Truck, User, UserPen, Users, X } from "lucide-react";
 import { authConfigured, requireLogin, signOutUser, useAuthState } from "../lib/auth";
 import { mainSite, useRemote } from "../lib/api";
 import { useInstall } from "../lib/pwa";
 import { Link, useLocation } from "../lib/router";
 import { companySite, sendPath } from "../lib/start";
+import { useWaiting } from "../lib/waiting";
 import { LoginDialog } from "./LoginDialog";
 import { Toaster } from "./Toast";
 
@@ -20,7 +21,7 @@ export function Logo() {
       <span className="text-xl font-extrabold tracking-tight">
         Aura<span className="text-flash">Send</span>
       </span>
-      {companySite && <span className="hidden rounded-full bg-page px-2.5 py-0.5 text-xs font-bold min-[360px]:inline">For companies</span>}
+      {companySite && <span className="hidden rounded-full bg-page px-2.5 py-0.5 text-xs font-bold whitespace-nowrap min-[360px]:inline md:hidden lg:inline">For companies</span>}
     </Link>
   );
 }
@@ -77,18 +78,42 @@ function AccountButton() {
 }
 
 /** The person's own places first: a rider gets "Ride", a company "My fleet".
- *  Customers aren't shown the company side; it is in the account menu. */
+ *  Customers aren't shown the company side; it is in the account menu. Inside a
+ *  company, and on the company address, the menu is that company's own tools. */
 function useTabs() {
+  const { pathname } = useLocation();
   const { user } = useAuthState();
-  const mine = useRemote<Mine>(user && !user.isAnonymous ? "/v1/delivery-companies/mine" : null).data;
+  const { data: mine, reload } = useRemote<Mine>(user && !user.isAnonymous ? "/v1/delivery-companies/mine" : null);
   const companies = mine?.companies.filter((c) => c.open) ?? [];
   const ride = mine?.courier ? [{ href: "/ride", label: "Ride", icon: Bike, match: (p: string) => p.startsWith("/ride") }] : [];
   const fleet = { href: companies.length === 1 ? `/company/${companies[0].id}` : companySite ? "/" : "/company", label: companies.length || !companySite ? "My fleet" : "Companies", icon: Building2, match: (p: string) => p.startsWith("/company") || (companySite && p === "/") };
+  const [page, id] = pathname.split("/").filter(Boolean);
+  const inside = page === "company" && id && id !== "new" ? companies.find((c) => c.id === id) : undefined;
+  // A company registered a moment ago is not in the list yet.
+  const missing = page === "company" && id && id !== "new" && mine && !inside ? id : null;
+  useEffect(() => void (missing && reload()), [missing]);
+  const company = inside ?? (companySite && companies.length === 1 ? companies[0] : undefined);
+  const waiting = useWaiting(company?.id);
+  if (company) {
+    const base = `/company/${company.id}`;
+    const tool = (tab: string, label: string, icon: typeof Bike, badge = 0) => {
+      const href = tab ? `${base}/${tab}` : base;
+      return { href, label, icon, badge, match: (p: string) => p === href || (!tab && companySite && companies.length === 1 && p === "/") };
+    };
+    return [
+      tool("", "Live map", MapIcon),
+      tool("jobs", "Jobs", ClipboardList, waiting),
+      tool("riders", "Riders", Users),
+      tool("vehicles", "Vehicles", Truck),
+      tool("report", "Report", BarChart3),
+      ...(["owner", "manager"].includes(company.role) ? [tool("settings", "Settings", Settings)] : []),
+    ];
+  }
   const customer = [
     { href: sendPath, label: "Send", icon: Send, match: (p: string) => p === sendPath || p === "/send" },
     { href: "/deliveries", label: "Deliveries", icon: Package, match: (p: string) => p.startsWith("/deliveries") },
   ];
-  return companySite ? [fleet, ...ride, ...customer] : [...customer, ...ride, ...(companies.length ? [fleet] : [])];
+  return companySite ? [fleet, ...ride] : [...customer, ...ride, ...(companies.length ? [fleet] : [])];
 }
 
 function InstallBanner() {
@@ -123,7 +148,7 @@ function InstallBanner() {
 
 export function Layout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
-  const tabs = useTabs();
+  const tabs: { href: string; label: string; icon: typeof Bike; match: (p: string) => boolean; badge?: number }[] = useTabs();
   const bare = pathname.startsWith("/track/");
   // Shown inside a delivery company's own website or app.
   if (pathname.startsWith("/book/"))
@@ -139,10 +164,11 @@ export function Layout({ children }: { children: ReactNode }) {
       <header className="pt-safe sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-5 px-3 sm:px-4">
           <Logo />
-          <nav aria-label="Main" className="ml-4 hidden items-center gap-5 md:flex">
+          <nav aria-label="Main" className="hidden items-center gap-4 md:flex lg:ml-4 lg:gap-5">
             {tabs.map((t) => (
-              <Link key={t.label} href={t.href} aria-current={t.match(pathname) ? "page" : undefined} className={`text-sm font-semibold hover:text-ink ${t.match(pathname) ? "text-flash-dark" : "text-ink/80"}`}>
+              <Link key={t.label} href={t.href} aria-current={t.match(pathname) ? "page" : undefined} className={`text-sm font-semibold whitespace-nowrap hover:text-ink ${t.match(pathname) ? "text-flash-dark" : "text-ink/80"}`}>
                 {t.label}
+                {!!t.badge && <span className="ml-1.5 rounded-full bg-deal px-1.5 py-0.5 text-xs font-bold text-white">{t.badge}<span className="sr-only"> waiting</span></span>}
               </Link>
             ))}
           </nav>
@@ -165,12 +191,13 @@ export function Layout({ children }: { children: ReactNode }) {
       {!bare && <InstallBanner />}
       <nav aria-label="Main" className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-black/5 bg-white/95 backdrop-blur-xl md:hidden">
         <div className="mx-auto grid max-w-lg px-1 pt-1.5 pb-1" style={{ gridTemplateColumns: `repeat(${tabs.length}, 1fr)` }}>
-          {tabs.map(({ href, label, icon: Icon, match }) => {
+          {tabs.map(({ href, label, icon: Icon, match, badge }) => {
             const active = match(pathname);
             return (
               <Link key={label} href={href} aria-current={active ? "page" : undefined} className={`flex flex-col items-center gap-1 rounded-xl py-1 text-[11px] ${active ? "font-bold text-flash-dark" : "font-medium text-gray-500"}`}>
-                <span className={`flex h-8 w-14 items-center justify-center rounded-full ${active ? "bg-flash/12" : ""}`}>
+                <span className={`relative flex h-8 w-full max-w-14 items-center justify-center rounded-full ${active ? "bg-flash/12" : ""}`}>
                   <Icon className="h-[22px] w-[22px]" strokeWidth={active ? 2.4 : 1.9} />
+                  {!!badge && <span className="absolute -top-0.5 right-1 rounded-full bg-deal px-1.5 text-[10px] leading-4 font-bold text-white">{badge}<span className="sr-only"> waiting</span></span>}
                 </span>
                 {label}
               </Link>
