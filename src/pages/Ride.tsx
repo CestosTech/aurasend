@@ -5,7 +5,7 @@ import { usePushState } from "../lib/push";
 import type { Point } from "../lib/maps";
 import { uploadRiderPhoto } from "../lib/photo";
 import { ios, standalone } from "../lib/pwa";
-import { act, directions, enc, km, money, PARCELS, statusText, vehicleLabel, type Delivery, type Vehicle } from "../lib/send";
+import { act, directions, enc, etaText, km, money, PARCELS, statusText, vehicleLabel, type Delivery, type Vehicle } from "../lib/send";
 import { useSeo } from "../lib/seo";
 import { RideLogs } from "./RideLogs";
 import { LiveMap, type Pin } from "../components/LiveMap";
@@ -355,6 +355,7 @@ function JobCard({ job, companyId, companyPhone, busy, run, serverNow }: { job: 
         <h2 className="text-xl font-extrabold">{step?.title ?? statusText(job)}</h2>
         <strong className="text-xl">{price}</strong>
       </div>
+      {etaText(job) && <p className="font-semibold text-flash-dark">{etaText(job)}</p>}
       <Stops from={job.pickupAddress} to={job.destinationAddress} />
       <div className="flex items-center gap-3 rounded-xl bg-page p-3">
         <span className="min-w-0 flex-1">

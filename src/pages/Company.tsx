@@ -1,11 +1,13 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Bike, ClipboardList, Download, Map as MapIcon, MapPin, Plus, Share2 } from "lucide-react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Bike, Camera, ClipboardList, Download, Map as MapIcon, MapPin, Plus, Share2 } from "lucide-react";
 import { command, friendly, useRemote } from "../lib/api";
 import { HomePage } from "./Home";
 import { authConfigured, requireLogin, useAuthState } from "../lib/auth";
 import type { Point } from "../lib/maps";
 import { Link, navigate } from "../lib/router";
-import { ago, COLLECTED, day, enc, ENDED, km, money, newKey, riderStatus, statusText, statusTone, VEHICLES, vehicleLabel, whatsapp, type FleetRider, type Job, type Vehicle, type VehicleType } from "../lib/send";
+import { ago, COLLECTED, day, enc, ENDED, etaText, km, money, newKey, riderStatus, statusText, statusTone, VEHICLES, vehicleLabel, whatsapp, type FleetRider, type Job, type Vehicle, type VehicleType } from "../lib/send";
+import { uploadPhoto } from "../lib/photo";
+import { COLOURS, makesFor, modelsFor } from "../lib/vehicles";
 import { setWaiting } from "../lib/waiting";
 import { SITE_URL, useSeo } from "../lib/seo";
 import { downloadCsv } from "../lib/csv";
@@ -299,6 +301,7 @@ function MapTab({ fleet, send }: { fleet: Fleet; send: Send }) {
                   {plate(r) ? `${vehicleLabel(plate(r)!.type)} ${plate(r)!.plate}` : "No vehicle"}
                   {r.stale ? `, seen ${ago(r.lastSeenSeconds)}` : ""}
                 </span>
+                {r.job && etaText(r.job) && <span className="block text-xs font-semibold text-flash-dark">{etaText(r.job)}</span>}
               </span>
               <Dot status={r.status} />
             </button>
@@ -333,6 +336,7 @@ function JobView({ job, send }: { job: Job; send: Send }) {
           {money(job.priceMinor)} <span className="font-normal text-muted">from {job.payer === "recipient" ? "recipient" : "sender"}</span>
         </strong>
       </div>
+      {etaText(job) && <p className="font-semibold text-flash-dark">{etaText(job)}</p>}
       <Stops from={`${job.customerName}, ${job.pickupAddress}`} to={`${job.recipientName ? `${job.recipientName}, ` : ""}${job.destinationAddress}`} />
       {job.closedReason && <p>{job.closedReason}</p>}
       {live && (
@@ -392,6 +396,7 @@ function VehiclesTab({ fleet, base, send, reload }: { fleet: Fleet; base: string
           const rider = fleet.riders.find((r) => r.uid === v.assignedUid);
           return (
             <li key={v.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+              {v.photoUrl ? <img src={v.photoUrl} alt="" className="h-14 w-20 shrink-0 rounded-xl object-cover ring-1 ring-line" /> : <span aria-hidden className="flex h-14 w-20 shrink-0 items-center justify-center rounded-xl bg-page text-muted"><Bike className="h-6 w-6" /></span>}
               <span className="min-w-36 flex-1">
                 <strong className="block">{v.plate}</strong>
                 <span className="text-sm text-muted">{[vehicleLabel(v.type), v.color, v.make, v.model].filter(Boolean).join(", ")}</span>
@@ -412,6 +417,20 @@ function VehiclesTab({ fleet, base, send, reload }: { fleet: Fleet; base: string
 
 function VehicleForm({ vehicle, base, onClose, onSaved, send }: { vehicle: Partial<Vehicle>; base: string; onClose: () => void; onSaved: () => void; send: Send }) {
   const [form, setForm] = useState({ type: "motorbike" as VehicleType, plate: "", make: "", model: "", color: "", status: "active" as Vehicle["status"], ...vehicle });
+  const [photo, setPhoto] = useState<{ id: string | null; url: string } | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+  const shown = photo ? photo.url : vehicle.photoUrl;
+  const addPhoto = async (chosen: File) => {
+    setUploading(true);
+    setError(null);
+    try {
+      setPhoto(await uploadPhoto(`${base}/vehicle/uploads`, chosen, 1200));
+    } catch (e) {
+      setError(friendly(e));
+    }
+    setUploading(false);
+  };
   const [care, setCare] = useState({ km: String(vehicle.serviceEveryKm ?? ""), days: String(vehicle.serviceEveryDays ?? ""), odometer: String(vehicle.odometerKm ?? "") });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -427,7 +446,7 @@ function VehicleForm({ vehicle, base, onClose, onSaved, send }: { vehicle: Parti
         return digits ? Number(digits) : null;
       };
       const odometer = whole(care.odometer);
-      await command(`${base}/vehicles`, { ...form, serviceEveryKm: whole(care.km), serviceEveryDays: whole(care.days), ...(odometer !== null && odometer !== vehicle.odometerKm ? { correctOdometerKm: odometer } : {}) }, key);
+      await command(`${base}/vehicles`, { ...form, ...(photo ? { photoId: photo.id } : {}), serviceEveryKm: whole(care.km), serviceEveryDays: whole(care.days), ...(odometer !== null && odometer !== vehicle.odometerKm ? { correctOdometerKm: odometer } : {}) }, key);
       onSaved();
       onClose();
     } catch (e) {
@@ -436,18 +455,35 @@ function VehicleForm({ vehicle, base, onClose, onSaved, send }: { vehicle: Parti
     }
   };
   return (
-    <Dialog title={vehicle.id ? "Edit vehicle" : "Add vehicle"} onClose={onClose} footer={<Button className="w-full" disabled={busy || !form.plate.trim()} onClick={() => void save()}>{busy ? "Saving…" : "Save vehicle"}</Button>}>
+    <Dialog title={vehicle.id ? "Edit vehicle" : "Add vehicle"} onClose={onClose} footer={<Button className="w-full" disabled={busy || uploading || !form.plate.trim()} onClick={() => void save()}>{busy ? "Saving…" : "Save vehicle"}</Button>}>
       <div className="space-y-4">
         <Chips label="Vehicle type" value={form.type} options={VEHICLES.map((v) => [v.value, v.label])} onChange={(type) => patch({ type })} />
         <Field label="Plate number">
           <input maxLength={15} autoCapitalize="characters" value={form.plate} onChange={(e) => patch({ plate: e.target.value.toUpperCase() })} className={inputClass} />
         </Field>
         <div className="grid grid-cols-3 gap-2">
-          {(["make", "model", "color"] as const).map((k) => (
-            <Field key={k} label={{ make: "Make", model: "Model", color: "Colour" }[k]}>
-              <input maxLength={40} value={form[k]} onChange={(e) => patch({ [k]: e.target.value })} className={inputClass} />
-            </Field>
+          {([
+            ["Make", form.make, makesFor(form.type), (make: string) => make !== form.make && patch({ make, model: "" })],
+            ["Model", form.model, modelsFor(form.type, form.make), (model: string) => patch({ model })],
+            ["Colour", form.color, COLOURS, (color: string) => patch({ color })],
+          ] as const).map(([name, value, options, onChange]) => (
+            <div key={name} className="min-w-0 space-y-1.5">
+              <span aria-hidden className="block text-sm font-semibold">{name}</span>
+              <Dropdown label={name} value={value} options={[...(value ? [{ value: "", label: "Not set" }] : []), ...options]} onChange={onChange} placeholder="Choose" allowCustom className="w-full" buttonClassName="w-full min-w-0 rounded-xl! py-2.5!" />
+            </div>
           ))}
+        </div>
+        <div className="flex items-center gap-3">
+          {shown && <img src={shown} alt="The vehicle" className="h-16 w-24 shrink-0 rounded-xl object-cover ring-1 ring-line" />}
+          <Button tone="secondary" disabled={uploading} onClick={() => file.current?.click()}>
+            <Camera className="h-4 w-4" /> {uploading ? "Uploading…" : shown ? "Change photo" : "Add photo (optional)"}
+          </Button>
+          {shown && <button type="button" onClick={() => setPhoto({ id: null, url: "" })} className="text-sm font-semibold text-deal underline">Remove</button>}
+          <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" aria-label="Vehicle photo" className="hidden" onChange={(e) => {
+            const chosen = e.target.files?.[0];
+            e.target.value = "";
+            if (chosen) void addPhoto(chosen);
+          }} />
         </div>
         {vehicle.id && <Chips label="Status" value={form.status} options={[["active", "On the road"], ["maintenance", "In repair"], ["retired", "Retired"]]} onChange={(status) => patch({ status })} />}
         <details open={!!vehicle.reminders?.length} className="rounded-xl p-3 ring-1 ring-line">
@@ -680,7 +716,8 @@ function JobsTab({ fleet, base, send }: { fleet: Fleet; base: string; send: Send
               <strong>{j.driverName} <span className="font-normal text-muted">{j.plate}</span></strong>
               <span className="text-muted">{day(j.createdAt)}</span>
             </p>
-            <JobView job={j} send={async (...a) => { const ok = await send(...a); reload(); return ok; }} />
+            {/* The fleet has the arrival times of the jobs under way. */}
+            <JobView job={{ ...j, eta: fleet.riders.find((r) => r.job?.id === j.id && r.job.status === j.status)?.job?.eta }} send={async (...a) => { const ok = await send(...a); reload(); return ok; }} />
           </article>
         ))}
       </div>

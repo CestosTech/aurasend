@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { friendly, request } from "../lib/api";
 import { between, type Point } from "../lib/maps";
-import { ENDED, km, money, statusText, vehicleLabel } from "../lib/send";
+import { clock, ENDED, km, money, statusText, vehicleLabel } from "../lib/send";
 import { useSeo } from "../lib/seo";
 import { LiveMap, type Pin } from "../components/LiveMap";
 import { Busy, Notice } from "../components/forms";
 import { Face, LiveNote, Progress, Stops } from "../components/ui";
 
-type Trip = { status: string; outcome?: string | null; driverName: string | null; driverPhotoUrl?: string; companyName?: string; vehicleType: string; vehicle: { make: string; model: string; color: string; plate: string } | null; pickupAddress: string; destinationAddress: string; pickupCoords?: Point; destinationCoords?: Point; driverLocation: Point | null; priceMinor?: number | null; recipientName?: string };
+type Trip = { status: string; outcome?: string | null; driverName: string | null; driverPhotoUrl?: string; companyName?: string; vehicleType: string; vehicle: { make: string; model: string; color: string; plate: string; photoUrl?: string } | null; arrivalAt?: number | null; pickupAddress: string; destinationAddress: string; pickupCoords?: Point; destinationCoords?: Point; driverLocation: Point | null; priceMinor?: number | null; recipientName?: string };
 
 /** What a recipient sees from the sender's link. No account needed. */
 export function TrackPage({ token }: { token: string }) {
@@ -49,6 +49,7 @@ export function TrackPage({ token }: { token: string }) {
         <div>
           <p className="text-sm text-muted">{trip.recipientName ? `Parcel for ${trip.recipientName}` : "Your parcel"}</p>
           <h1 className="text-2xl font-extrabold">{statusText(trip)}</h1>
+          {!!trip.arrivalAt && !ENDED.includes(trip.status) && <p className="mt-1 text-lg font-semibold text-flash-dark">Arriving at about {clock(trip.arrivalAt)}</p>}
           {trip.status === "in_progress" && trip.driverLocation && trip.destinationCoords && <p className="mt-1">About {km(between(trip.driverLocation, trip.destinationCoords))} from the drop-off, in a straight line.</p>}
           <Progress d={trip} />
           {trip.driverName && !ENDED.includes(trip.status) && <LiveNote live={!!trip.driverLocation} />}
@@ -60,6 +61,7 @@ export function TrackPage({ token }: { token: string }) {
               {trip.companyName ? ` from ${trip.companyName}` : ""}, {[trip.vehicle?.color, trip.vehicle?.make].filter(Boolean).join(" ") || vehicleLabel(trip.vehicleType)}
               {trip.vehicle?.plate && <strong className="ml-2 rounded bg-gray-100 px-2 py-0.5">{trip.vehicle.plate}</strong>}
               </p>
+              {trip.vehicle?.photoUrl && <img src={trip.vehicle.photoUrl} alt="The rider's vehicle" className="ml-auto h-14 w-20 shrink-0 rounded-xl object-cover ring-1 ring-line" />}
             </div>
           )}
         </div>

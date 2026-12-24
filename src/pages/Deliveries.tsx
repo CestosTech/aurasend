@@ -176,6 +176,7 @@ function Detail({ id, home, onStatus }: { id: string } & Frame) {
               </div>
               <Reach name={d.driverProfile.name} phone={d.driverProfile.phone} />
             </div>
+            {d.vehicle?.photoUrl && <img src={d.vehicle.photoUrl} alt="The rider's vehicle" className="mt-3 h-36 w-full rounded-xl object-cover ring-1 ring-line" />}
           </Section>
         )}
 

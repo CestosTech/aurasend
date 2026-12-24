@@ -57,7 +57,7 @@ export type Delivery = {
   driverName?: string | null;
   driverLocation?: (Point & { receivedAt?: number }) | null;
   driverProfile?: { name: string; companyName?: string; phone?: string; photoUrl?: string; rating?: number; ratingCount?: number; trips?: number; vehicleDetails?: Record<string, string> } | null;
-  vehicle?: { type: string; plate: string; make?: string; model?: string; color?: string } | null;
+  vehicle?: { type: string; plate: string; make?: string; model?: string; color?: string; photoUrl?: string } | null;
   eta?: { pickupSeconds: number | null; arrivalAt: number } | null;
   offerExpiresAt?: number;
   decisionExpiresAt?: number;
@@ -66,9 +66,16 @@ export type Delivery = {
   serverNow?: number;
 };
 
+/** When a rider gets there, in words. Empty while their position is unknown. */
+export function etaText(d: Pick<Delivery, "status" | "eta">) {
+  if (!d.eta) return "";
+  if (d.status === "in_progress") return `Drop-off at about ${clock(d.eta.arrivalAt)}`;
+  if (!["accepted", "driver_en_route", "driver_arrived"].includes(d.status)) return "";
+  return `${d.eta.pickupSeconds ? `Pickup in about ${minutes(d.eta.pickupSeconds)}, drop-off` : "Drop-off"} at about ${clock(d.eta.arrivalAt)}`;
+}
 export type Job = Delivery & { customerName: string; customerPhone: string; priceMinor: number | null; plate: string; own?: boolean; source?: string; externalRef?: string; askedUid?: string | null };
 export type FleetRider = { uid: string; name: string; phone: string; photoUrl?: string; profileDone?: boolean; paused: boolean; vehicleId: string | null; companyId: string; status: string; location: Point | null; lastSeenSeconds: number | null; stale: boolean; job: Job | null; rating?: number; ratingCount?: number; trips?: number };
-export type Vehicle = { id: string; type: VehicleType; plate: string; make: string; model: string; color: string; label: string; status: "active" | "maintenance" | "retired"; assignedUid: string | null; odometerKm?: number | null; serviceEveryKm?: number | null; serviceEveryDays?: number | null; insuranceUntil?: string | null; registrationUntil?: string | null; reminders?: { kind: string; overdue: boolean; text: string }[] };
+export type Vehicle = { id: string; type: VehicleType; plate: string; make: string; model: string; color: string; label: string; status: "active" | "maintenance" | "retired"; assignedUid: string | null; photoUrl?: string; odometerKm?: number | null; serviceEveryKm?: number | null; serviceEveryDays?: number | null; insuranceUntil?: string | null; registrationUntil?: string | null; reminders?: { kind: string; overdue: boolean; text: string }[] };
 
 /** A past delivery to fill the form with, set by "Send again" just before going home. */
 export const sendAgain: { from: Delivery | null } = { from: null };

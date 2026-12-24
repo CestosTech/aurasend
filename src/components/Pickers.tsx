@@ -99,6 +99,7 @@ export function Dropdown({
   className = "",
   buttonClassName = "",
   searchable,
+  allowCustom = false,
   disabled = false,
 }: {
   label: string;
@@ -110,13 +111,21 @@ export function Dropdown({
   className?: string;
   buttonClassName?: string;
   searchable?: boolean;
+  /** Lets people type an answer that is not in the list. */
+  allowCustom?: boolean;
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const list = normalise(options);
-  const current = list.find((o) => o.value === value);
-  const canSearch = searchable ?? list.length > 8;
+  const current = list.find((o) => o.value === value) ?? (allowCustom && value ? { value, label: value } : undefined);
+  const canSearch = searchable ?? (allowCustom || list.length > 8);
+  const typed = query.trim().replace(/\s+/g, " ").slice(0, 40);
+  const custom = allowCustom && typed && !list.some((o) => o.label.toLowerCase() === typed.toLowerCase()) ? typed : "";
+  const choose = (v: string) => {
+    onChange(v);
+    close();
+  };
   const shown = useMemo(() => list.filter((o) => o.label.toLowerCase().includes(query.toLowerCase())), [list, query]);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -181,8 +190,12 @@ export function Dropdown({
                     e.preventDefault();
                     optionRefs.current[0]?.focus();
                   }
+                  if (e.key === "Enter" && allowCustom && typed) {
+                    e.preventDefault();
+                    choose(custom || list.find((o) => o.label.toLowerCase() === typed.toLowerCase())!.value);
+                  }
                 }}
-                placeholder="Find an option…"
+                placeholder={allowCustom ? "Find or type your own…" : "Find an option…"}
                 aria-label={`Search ${label}`}
                 className="min-w-0 flex-1 bg-transparent text-sm outline-none"
               />
@@ -220,7 +233,12 @@ export function Dropdown({
                 </button>
               );
             })}
-            {!shown.length && <p className="py-6 text-center text-sm text-muted">No options match.</p>}
+            {custom && (
+              <button type="button" onClick={() => choose(custom)} className="w-full rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-flash-dark hover:bg-gray-50">
+                Use "{custom}"
+              </button>
+            )}
+            {!shown.length && !custom && <p className="py-6 text-center text-sm text-muted">{allowCustom ? "Type it above." : "No options match."}</p>}
           </div>
           </Popover>
         ) : (
@@ -238,8 +256,12 @@ export function Dropdown({
                     e.preventDefault();
                     optionRefs.current[0]?.focus();
                   }
+                  if (e.key === "Enter" && allowCustom && typed) {
+                    e.preventDefault();
+                    choose(custom || list.find((o) => o.label.toLowerCase() === typed.toLowerCase())!.value);
+                  }
                 }}
-                placeholder="Find an option…"
+                placeholder={allowCustom ? "Find or type your own…" : "Find an option…"}
                 aria-label={`Search ${label}`}
                 className="min-w-0 flex-1 bg-transparent text-sm outline-none"
               />
@@ -277,7 +299,12 @@ export function Dropdown({
                 </button>
               );
             })}
-            {!shown.length && <p className="py-6 text-center text-sm text-muted">No options match.</p>}
+            {custom && (
+              <button type="button" onClick={() => choose(custom)} className="w-full rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-flash-dark hover:bg-gray-50">
+                Use "{custom}"
+              </button>
+            )}
+            {!shown.length && !custom && <p className="py-6 text-center text-sm text-muted">{allowCustom ? "Type it above." : "No options match."}</p>}
           </div>
           </Dialog>
         ))}
