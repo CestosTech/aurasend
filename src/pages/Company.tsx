@@ -281,7 +281,7 @@ function MapTab({ fleet, send }: { fleet: Fleet; send: Send }) {
   const working = riders.filter((r) => r.job).length;
   const free = riders.filter((r) => ["available", "offered"].includes(r.status)).length;
   return (
-    <div className="grid gap-4 lg:grid-cols-[22rem_1fr]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[22rem_1fr]">
       <div className="space-y-3 lg:max-h-[calc(100dvh-11rem)] lg:overflow-y-auto lg:p-px">
         <p className="text-sm">
           <strong>{working}</strong> on a job, <strong>{free}</strong> available, <strong>{riders.length - working - free}</strong> off duty
@@ -312,7 +312,7 @@ function MapTab({ fleet, send }: { fleet: Fleet; send: Send }) {
           </div>
         ))}
       </div>
-      <LiveMap label="Fleet map" pins={pins} selected={selected} onSelect={setSelected} line={rider?.job ? [rider.job.pickupCoords, rider.job.destinationCoords] : undefined} className="order-first h-72 rounded-2xl ring-1 ring-line lg:order-none lg:h-[calc(100dvh-11rem)]" />
+      <LiveMap label="Fleet map" pins={pins} selected={selected} onSelect={setSelected} road={rider?.job ? { trip: rider.job.path, leg: rider.job.eta?.path, at: rider.location } : undefined} className="order-first h-72 rounded-2xl ring-1 ring-line lg:order-none lg:h-[calc(100dvh-11rem)]" />
     </div>
   );
 }

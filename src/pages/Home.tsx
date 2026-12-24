@@ -14,7 +14,7 @@ import { Busy, Button, Chips, Field, inputClass, Notice } from "../components/fo
 const PlacePicker = lazy(() => import("../components/PlacePicker"));
 
 type Stop = { address: string; coords: Point };
-type Quote = { id: string; fareMinor: number; tripSeconds: number; pickupSeconds: number | null; arrivalAt: number | null; distanceMeters: number; expiresAt: number; reasons: string[] };
+type Quote = { route?: Delivery["route"]; id: string; fareMinor: number; tripSeconds: number; pickupSeconds: number | null; arrivalAt: number | null; distanceMeters: number; expiresAt: number; reasons: string[] };
 const icons = { motorbike: Bike, kekeh: Bike, taxi: Car, suv: Truck };
 
 const kinds = { document: FileText, food: Utensils, clothing: Shirt, electronics: Smartphone, other: Package } as Record<string, typeof Bike>;
@@ -183,7 +183,7 @@ export function HomePage({ company, booking, onPlaced }: { company?: { id: strin
 
   return (
     <>
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,27rem)_1fr] lg:items-start">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,27rem)_1fr] lg:items-start">
         <div className="space-y-4">
           {!company && <Moving signedIn={booking ? !!user : real} booking={booking} />}
           <section className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-line sm:p-5">
@@ -299,7 +299,7 @@ export function HomePage({ company, booking, onPlaced }: { company?: { id: strin
             </form>
           )}
         </div>
-        <LiveMap label="Pickup and drop-off map" pins={pins} line={from && to ? [from.coords, to.coords] : undefined} className={`order-first -mx-3 -mt-4 sm:-mx-4 ${from && to ? "h-[36dvh] min-h-60" : "h-[44dvh] min-h-72"} lg:sticky lg:top-20 lg:order-none lg:m-0 lg:h-[calc(100dvh-6.5rem)] lg:rounded-2xl lg:ring-1 lg:ring-line`} />
+        <LiveMap label="Pickup and drop-off map" pins={pins} road={from && to ? { trip: Object.values(quotes ?? {})[0]?.route?.polyline?.encodedPolyline } : undefined} className={`order-first -mx-3 -mt-4 sm:-mx-4 ${from && to ? "h-[36dvh] min-h-60" : "h-[44dvh] min-h-72"} lg:sticky lg:top-20 lg:order-none lg:m-0 lg:h-[calc(100dvh-6.5rem)] lg:rounded-2xl lg:ring-1 lg:ring-line`} />
       </div>
       {picking && (
         <Suspense fallback={null}>

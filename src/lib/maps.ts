@@ -72,3 +72,46 @@ export function googleMaps(onRefused: () => void): Promise<any> {
     document.head.append(script);
   }));
 }
+
+/** Google's encoded road line, as points. Empty when there is none. */
+export function decodePath(encoded?: string | null): Point[] {
+  const points: Point[] = [];
+  let i = 0;
+  let lat = 0;
+  let lng = 0;
+  const read = () => {
+    let value = 0;
+    let shift = 0;
+    let b: number;
+    do {
+      b = encoded!.charCodeAt(i++) - 63;
+      value |= (b & 31) << shift;
+      shift += 5;
+    } while (b >= 32 && i < encoded!.length);
+    return value & 1 ? ~(value >> 1) : value >> 1;
+  };
+  while (encoded && i < encoded.length) {
+    lat += read();
+    lng += read();
+    points.push({ lat: lat / 1e5, lng: lng / 1e5 });
+  }
+  return points;
+}
+
+/** The part of a road still ahead of someone on it. */
+export function ahead(road: Point[], at?: Point | null): Point[] {
+  if (!at || road.length < 2) return road;
+  const k = Math.cos((at.lat * Math.PI) / 180);
+  let best = { d: Infinity, i: 0, p: road[0] };
+  for (let i = 0; i < road.length - 1; i++) {
+    const a = road[i];
+    const x = (road[i + 1].lng - a.lng) * k;
+    const y = road[i + 1].lat - a.lat;
+    const px = (at.lng - a.lng) * k;
+    const py = at.lat - a.lat;
+    const t = Math.max(0, Math.min(1, (px * x + py * y) / (x * x + y * y || 1)));
+    const d = Math.hypot(px - t * x, py - t * y);
+    if (d < best.d) best = { d, i, p: { lat: a.lat + t * y, lng: a.lng + (road[i + 1].lng - a.lng) * t } };
+  }
+  return [at, best.p, ...road.slice(best.i + 1)];
+}

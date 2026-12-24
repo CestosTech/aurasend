@@ -56,7 +56,11 @@ function useSharing(on: boolean, vehicleType: string | undefined, after: () => v
         sending = false;
       }
     };
-    const refused = (e: GeolocationPositionError) => setProblem(e.code === 1 ? (ios() ? `Allow location in iPhone Settings, Privacy & Security, Location Services, ${standalone() ? "AuraSend or Safari Websites" : "Safari Websites"}, then go online again.` : "Allow location for this site in your browser settings, then go online again.") : "Waiting for a GPS signal…");
+    const refused = (e: GeolocationPositionError) => {
+      // One slow reading is normal; warn only once the last position is old.
+      if (e.code !== 1 && last && Date.now() - last.timestamp < 30000) return;
+      setProblem(e.code === 1 ? (ios() ? `Allow location in iPhone Settings, Privacy & Security, Location Services, ${standalone() ? "AuraSend or Safari Websites" : "Safari Websites"}, then go online again.` : "Allow location for this site in your browser settings, then go online again.") : "Waiting for a GPS signal…");
+    };
     const found = (p: GeolocationPosition) => {
       const first = !last;
       last = p;
@@ -218,7 +222,7 @@ function Ride() {
   // A new offer goes above everything, so Accept is on screen at once.
   const offered = job?.status === "driver_notified";
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,27rem)_1fr] lg:items-start">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,27rem)_1fr] lg:items-start">
       <div className="space-y-4">
         {offered && card}
         <div className="flex flex-wrap items-start gap-3">
@@ -246,7 +250,7 @@ function Ride() {
         <RideLogs hasVehicle={!!vehicle} onJob={!!job} changed={reload} />
         {alerts === "on" && <PushSetting />}
       </div>
-      <LiveMap label="Your map" pins={pins} line={job ? [job.pickupCoords, job.destinationCoords] : undefined} className={`${offered ? "" : "order-first"} h-56 rounded-2xl ring-1 ring-line lg:sticky lg:top-20 lg:order-none lg:h-[calc(100dvh-6.5rem)]`} />
+      <LiveMap label="Your map" pins={pins} road={job ? { trip: job.route?.polyline?.encodedPolyline, leg: job.eta?.path, at: me } : undefined} className={`${offered ? "" : "order-first"} h-56 rounded-2xl ring-1 ring-line lg:sticky lg:top-20 lg:order-none lg:h-[calc(100dvh-6.5rem)]`} />
     </div>
   );
 }

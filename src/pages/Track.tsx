@@ -8,7 +8,7 @@ import { LiveMap, type Pin } from "../components/LiveMap";
 import { Busy, Notice } from "../components/forms";
 import { Face, LiveNote, Progress, Stops } from "../components/ui";
 
-type Trip = { status: string; outcome?: string | null; driverName: string | null; driverPhotoUrl?: string; companyName?: string; vehicleType: string; vehicle: { make: string; model: string; color: string; plate: string; photoUrl?: string } | null; arrivalAt?: number | null; pickupAddress: string; destinationAddress: string; pickupCoords?: Point; destinationCoords?: Point; driverLocation: Point | null; priceMinor?: number | null; recipientName?: string };
+type Trip = { status: string; path?: string | null; leg?: string | null; outcome?: string | null; driverName: string | null; driverPhotoUrl?: string; companyName?: string; vehicleType: string; vehicle: { make: string; model: string; color: string; plate: string; photoUrl?: string } | null; arrivalAt?: number | null; pickupAddress: string; destinationAddress: string; pickupCoords?: Point; destinationCoords?: Point; driverLocation: Point | null; priceMinor?: number | null; recipientName?: string };
 
 /** What a recipient sees from the sender's link. No account needed. */
 export function TrackPage({ token }: { token: string }) {
@@ -45,7 +45,7 @@ export function TrackPage({ token }: { token: string }) {
   ];
   return (
     <div className="mx-auto max-w-2xl space-y-4">
-      <LiveMap label="Parcel map" pins={pins} line={trip.pickupCoords && trip.destinationCoords ? [trip.pickupCoords, trip.destinationCoords] : undefined} className="-mx-3 -mt-4 h-[50dvh] sm:mx-0 sm:mt-0 sm:rounded-2xl sm:ring-1 sm:ring-line" />
+      <LiveMap label="Parcel map" pins={pins} road={{ trip: trip.path, leg: trip.leg, at: trip.driverLocation }} className="-mx-3 -mt-4 h-[50dvh] sm:mx-0 sm:mt-0 sm:rounded-2xl sm:ring-1 sm:ring-line" />
       <section className="space-y-4 rounded-2xl bg-white p-5 ring-1 ring-line" aria-live="polite">
         <div>
           <p className="text-sm text-muted">{trip.recipientName ? `Parcel for ${trip.recipientName}` : "Your parcel"}</p>

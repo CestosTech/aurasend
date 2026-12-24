@@ -126,7 +126,7 @@ function Detail({ id, home, onStatus }: { id: string } & Frame) {
   const vehicleText = [v?.color, v?.make, v?.model].filter(Boolean).join(" ") || vehicleLabel(d.vehicleType);
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,27rem)_1fr] lg:items-start">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,27rem)_1fr] lg:items-start">
       <div className="space-y-4">
         <section className="rounded-2xl bg-white p-4 ring-1 ring-line sm:p-5" aria-live="polite">
           <h1 className="flex items-center gap-2 text-2xl font-extrabold">
@@ -242,7 +242,7 @@ function Detail({ id, home, onStatus }: { id: string } & Frame) {
           </div>
         )}
       </div>
-      <LiveMap label="Delivery map" pins={pins} line={[d.pickupCoords, d.destinationCoords]} className="order-first -mx-3 -mt-4 h-[45dvh] min-h-72 sm:-mx-4 lg:sticky lg:top-20 lg:order-none lg:m-0 lg:h-[calc(100dvh-6.5rem)] lg:rounded-2xl lg:ring-1 lg:ring-line" />
+      <LiveMap label="Delivery map" pins={pins} road={{ trip: d.route?.polyline?.encodedPolyline, leg: d.eta?.path, at: d.driverLocation }} className="order-first -mx-3 -mt-4 h-[45dvh] min-h-72 sm:-mx-4 lg:sticky lg:top-20 lg:order-none lg:m-0 lg:h-[calc(100dvh-6.5rem)] lg:rounded-2xl lg:ring-1 lg:ring-line" />
     </div>
   );
 }

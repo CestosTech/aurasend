@@ -43,7 +43,7 @@ function All() {
         <PinScreen path="/admin" />
       </div>
       <LiveMap label="Every rider online" pins={pins} className="h-80 rounded-2xl ring-1 ring-line lg:h-[26rem]" />
-      <div className="grid gap-4 lg:grid-cols-[1fr_22rem] lg:items-start">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[1fr_22rem] lg:items-start">
         <Section title={`Companies (${rows.length})`}>
           <ul className="divide-y divide-line">
             {rows.map((c) => (

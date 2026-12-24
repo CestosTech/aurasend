@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { googleMaps, mapsKey, mapStyle, MONROVIA, type Point } from "../lib/maps";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ahead, decodePath, googleMaps, mapsKey, mapStyle, MONROVIA, type Point } from "../lib/maps";
 
 // Pins and riders on one map. Google's map when this site has a key; a simple
 // drawing of the same positions when it doesn't or Google can't be reached.
@@ -17,7 +17,10 @@ const pinSvg = (p: Pin, active: boolean) => {
   return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">${body}</svg>`)}`;
 };
 
-type Props = { pins: Pin[]; line?: Point[]; selected?: string | null; onSelect?: (id: string) => void; className?: string; label: string };
+/** Roads as Google encodes them: the whole trip, and what the rider at `at` has left. A road we don't know is not drawn. */
+export type Road = { trip?: string | null; leg?: string | null; at?: Point | null };
+
+type Props = { pins: Pin[]; road?: Road; selected?: string | null; onSelect?: (id: string) => void; className?: string; label: string };
 
 /** Slides a marker to its new place, so a rider moves instead of jumping. */
 function glide(marker: any, to: Point) {
@@ -43,7 +46,14 @@ export function LiveMap(props: Props) {
   );
 }
 
-function GoogleMap({ pins, line, selected, onSelect, onFail }: Props & { onFail: () => void }) {
+function useRoad(road?: Road) {
+  const trip = useMemo(() => decodePath(road?.trip), [road?.trip]);
+  const leg = useMemo(() => decodePath(road?.leg), [road?.leg]);
+  const rest = useMemo(() => ahead(leg, road?.at), [leg, road?.at?.lat, road?.at?.lng]);
+  return { trip, leg: rest };
+}
+
+function GoogleMap({ pins, road, selected, onSelect, onFail }: Props & { onFail: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<any>(null);
   const markers = useRef(new Map<string, any>());
@@ -83,17 +93,33 @@ function GoogleMap({ pins, line, selected, onSelect, onFail }: Props & { onFail:
       m.setZIndex(p.kind === "rider" ? 10 : 1);
     }
   }, [map, pins, selected]);
-  const lineKey = JSON.stringify(line ?? null);
+  // The trip is drawn in full colour until a rider is on it; then what they
+  // have left stands out and the trip stays behind it, lighter.
+  const { trip, leg } = useRoad(road);
+  const moving = leg.length > 1;
+  const lines = useRef<any[]>([]);
   useEffect(() => {
-    if (!map || !line || line.length < 2) return;
+    if (!map) return;
     const g = (window as any).google.maps;
-    const drawn = new g.Polyline({ map, path: line, strokeColor: "#1d5bff", strokeOpacity: 0.75, strokeWeight: 4 });
-    return () => drawn.setMap(null);
-  }, [map, lineKey]);
+    const make = (strokeColor: string, strokeWeight: number, zIndex: number) => new g.Polyline({ map, strokeColor, strokeWeight, strokeOpacity: 1, zIndex, clickable: false });
+    lines.current = [make("#ffffff", 9, 1), make("#1d5bff", 5, 2), make("#ffffff", 9, 3), make("#1d5bff", 5, 4)];
+    return () => lines.current.forEach((l) => l.setMap(null));
+  }, [map]);
+  useEffect(() => {
+    const [under, whole] = lines.current;
+    under?.setPath(trip);
+    whole?.setPath(trip);
+    whole?.setOptions({ strokeColor: moving ? "#a9c2ff" : "#1d5bff" });
+  }, [map, trip, moving]);
+  useEffect(() => {
+    const [, , under, rest] = lines.current;
+    under?.setPath(moving ? leg : []);
+    rest?.setPath(moving ? leg : []);
+  }, [map, leg, moving]);
   // Fit when the set of pins changes, not on every movement, so the map
   // doesn't jump while someone is looking at it.
   const framed = pins.filter((p) => !p.quiet);
-  const fitKey = framed.map((p) => (p.kind === "rider" ? p.id : `${p.id}${p.at.lat}${p.at.lng}`)).sort().join();
+  const fitKey = framed.map((p) => (p.kind === "rider" ? p.id : `${p.id}${p.at.lat}${p.at.lng}`)).sort().join() + (road?.trip ?? "");
   useEffect(() => {
     if (!map || !framed.length) return;
     const g = (window as any).google.maps;
@@ -103,7 +129,7 @@ function GoogleMap({ pins, line, selected, onSelect, onFail }: Props & { onFail:
       return;
     }
     const bounds = new g.LatLngBounds();
-    framed.forEach((p) => bounds.extend(p.at));
+    [...framed.map((p) => p.at), ...trip].forEach((at) => bounds.extend(at));
     map.fitBounds(bounds, 56);
   }, [map, fitKey]);
   // One rider being followed: bring them back if they ride off the edge.
@@ -115,17 +141,19 @@ function GoogleMap({ pins, line, selected, onSelect, onFail }: Props & { onFail:
   useEffect(() => {
     const p = pins.find((x) => x.id === selected);
     if (!map || !p) return;
-    if (!line) return void map.panTo(p.at);
+    if (!road) return void map.panTo(p.at);
     // Someone on a job: show the whole trip with them on it.
     const bounds = new (window as any).google.maps.LatLngBounds();
-    [p.at, ...line].forEach((at) => bounds.extend(at));
+    [p.at, ...trip, ...leg].forEach((at) => bounds.extend(at));
     map.fitBounds(bounds, 56);
-  }, [map, selected, lineKey]);
+  }, [map, selected, road?.trip]);
   return <div ref={box} className="absolute inset-0" />;
 }
 
-function DrawnMap({ pins, line, selected, onSelect }: Props) {
-  const points = [...pins.map((p) => p.at), ...(line ?? [])];
+function DrawnMap({ pins, road, selected, onSelect }: Props) {
+  const { trip, leg } = useRoad(road);
+  const line = leg.length > 1 ? leg : trip;
+  const points = [...pins.map((p) => p.at), ...line];
   const all = points.length ? points : [MONROVIA];
   const lats = all.map((p) => p.lat);
   const lngs = all.map((p) => p.lng);
@@ -136,7 +164,7 @@ function DrawnMap({ pins, line, selected, onSelect }: Props) {
   const y = (p: Point) => 50 - ((p.lat - mid.lat) / span) * 100;
   return (
     <div className="absolute inset-0" style={{ backgroundImage: "linear-gradient(#dfe6dc 1px, transparent 1px), linear-gradient(90deg, #dfe6dc 1px, transparent 1px)", backgroundSize: "44px 44px" }}>
-      {line && line.length > 1 && (
+      {line.length > 1 && (
         <svg aria-hidden viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
           <polyline points={line.map((p) => `${x(p)},${y(p)}`).join(" ")} fill="none" stroke="#1d5bff" strokeWidth="3" strokeDasharray="6 5" vectorEffect="non-scaling-stroke" />
         </svg>
