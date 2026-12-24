@@ -12,6 +12,7 @@ import { setWaiting } from "../lib/waiting";
 import { SITE_URL, useSeo } from "../lib/seo";
 import { downloadCsv } from "../lib/csv";
 import type { Mine } from "../components/Layout";
+import { CompanyReports } from "../components/Reports";
 import { LiveMap, type Pin } from "../components/LiveMap";
 import { DateTimeField, Dialog, Dropdown } from "../components/Pickers";
 import { CostsTab, LogsTab, RateSetting, VehiclePages } from "./CompanyLogs";
@@ -22,7 +23,7 @@ import { Empty, Face, PinScreen, Reach, Section, SignInGate, Stops } from "../co
 const PlacePicker = lazy(() => import("../components/PlacePicker"));
 type Company = { id: string; name: string; phone: string; address: string; area: string; description: string; coords: Point | null; status: string; active: boolean; canManage: boolean; isOwner: boolean; dispatchMode?: "auto" | "manual"; booking?: boolean; lrdPerUsd?: number | null };
 type Invite = { id: string; name: string; phone: string; email: string; token: string; vehicleId: string | null; expiresAt: number };
-type Fleet = { company: Company; waiting: number; logsWaiting: number; riders: FleetRider[]; vehicles: Vehicle[]; invites: Invite[]; at: number };
+type Fleet = { company: Company; waiting: number; logsWaiting: number; reportsOpen?: number; riders: FleetRider[]; vehicles: Vehicle[]; invites: Invite[]; at: number };
 
 export function CompanyPage({ id, tab }: { id?: string; tab?: string }) {
   useSeo(id ? { title: "Fleet control panel", noindex: true } : { title: "For delivery companies", path: "/company", description: "Register your delivery company's vehicles and riders, watch your fleet live, and get delivery jobs across Liberia." });
@@ -184,7 +185,7 @@ function CompanyForm({ company, onDone }: { company?: Company; onDone: (id: stri
 function Panel({ id, tab }: { id: string; tab: string }) {
   const base = `/v1/delivery-companies/${enc(id)}`;
   const { data, error, reload } = useRemote<Fleet>(`${base}/fleet`, 10000);
-  useEffect(() => void (data && setWaiting(id, data.waiting, data.logsWaiting ?? 0)), [id, data]);
+  useEffect(() => void (data && setWaiting(id, data.waiting + (data.reportsOpen ?? 0), data.logsWaiting ?? 0)), [id, data]);
   if (!data) return error ? <Notice error={error} retry={reload} /> : <Busy />;
   const { company } = data;
   if (tab === "new" && company.active) return <HomePage company={company} />;
@@ -202,16 +203,9 @@ function Panel({ id, tab }: { id: string; tab: string }) {
   };
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-extrabold">{company.name}</h1>
-          <PinScreen path={`/company/${id}`} />
-        </div>
-        {company.active && (
-          <Link href={`/company/${enc(id)}/new`} className="inline-flex items-center gap-1.5 rounded-full bg-flash px-4 py-2 text-sm font-bold text-white hover:bg-flash-dark">
-            <Plus className="h-4 w-4" /> New order
-          </Link>
-        )}
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-2xl font-extrabold">{company.name}</h1>
+        <PinScreen path={`/company/${id}`} />
       </div>
       {error && <Notice error={`Showing the last update. ${error}`} />}
       {!company.active && (
@@ -231,6 +225,7 @@ function Panel({ id, tab }: { id: string; tab: string }) {
       {tab === "costs" && company.canManage && <CostsTab base={base} />}
       {tab === "vehicles" && <VehiclesTab fleet={data} base={base} send={send} reload={reload} />}
       {tab === "riders" && <RidersTab fleet={data} base={base} send={send} reload={reload} />}
+      {tab === "jobs" && <CompanyReports base={base} count={data.reportsOpen ?? 0} changed={reload} />}
       {tab === "jobs" && <JobsTab fleet={data} base={base} send={send} />}
       {tab === "report" && (
         <div className="space-y-4">

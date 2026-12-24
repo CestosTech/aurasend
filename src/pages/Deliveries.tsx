@@ -10,6 +10,7 @@ import { useSeo } from "../lib/seo";
 import { sendPath } from "../lib/start";
 import { LiveMap, type Pin } from "../components/LiveMap";
 import { Busy, Button, inputClass, Notice, Status } from "../components/forms";
+import { DeliveryHelp } from "../components/Reports";
 import { PushNudge } from "../components/PushCard";
 import { confirmDialog, toast } from "../components/Toast";
 import { Empty, Face, LiveNote, Progress, Reach, Section, SignInGate, Stops, useNow } from "../components/ui";
@@ -216,6 +217,8 @@ function Detail({ id, home, onStatus }: { id: string } & Frame) {
             <Copy className="h-3 w-3" /> {d.id}
           </button>
         </Section>
+
+        {mine && <DeliveryHelp d={d} />}
 
         {live && !collected && d.status !== "search_decision" && (
           <Button tone="danger" className="w-full" disabled={busy} onClick={async () => (await confirmDialog("Cancel this delivery?", d.driverId ? "A rider is already on the way to you." : "We'll stop looking for a rider.", "Cancel delivery")) && run(() => act(d, "cancel"))}>

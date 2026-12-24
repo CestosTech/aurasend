@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { friendly, request } from "../lib/api";
 import { between, type Point } from "../lib/maps";
 import { clock, ENDED, km, money, statusText, vehicleLabel } from "../lib/send";
+import { SUPPORT_EMAIL, supportLink } from "../lib/support";
 import { useSeo } from "../lib/seo";
 import { LiveMap, type Pin } from "../components/LiveMap";
 import { Busy, Notice } from "../components/forms";
@@ -68,6 +69,7 @@ export function TrackPage({ token }: { token: string }) {
         {trip.priceMinor != null && !ENDED.includes(trip.status) && <p className="rounded-xl bg-gold/20 p-3 font-semibold">Pay the rider {money(trip.priceMinor)} when it arrives.</p>}
         <Stops from={trip.pickupAddress} to={trip.destinationAddress} />
         {trip.status === "in_progress" && <p className="text-sm text-muted">Give the rider the delivery code only once you have the parcel. The sender has it if you don't.</p>}
+        <p className="text-sm text-muted">A problem with this parcel? Tell the sender, who can report it to the delivery company, or write to <a href={supportLink("Parcel tracking")} className="font-semibold text-flash-dark underline">{SUPPORT_EMAIL}</a>.</p>
         <Notice error={error} />
       </section>
     </div>

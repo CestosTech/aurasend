@@ -83,6 +83,11 @@ body {
      padding and cuts off the first item's border. */
   scroll-padding-inline: 0.25rem;
 }
+/* Still scrolls; only the bar is hidden. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar,
 .scroll-row::-webkit-scrollbar {
   display: none;
 }

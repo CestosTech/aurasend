@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { BarChart3, Bike, Building2, ChevronDown, ClipboardList, LogOut, Map as MapIcon, Package, Plus, Send, Settings, Share, Truck, User, UserPen, Users, X } from "lucide-react";
+import { BarChart3, Bike, Building2, ChevronDown, ClipboardList, LogOut, Mail, Map as MapIcon, Package, Plus, Send, Settings, Share, Truck, User, UserPen, Users, X } from "lucide-react";
 import { authConfigured, requireLogin, signOutUser, useAuthState } from "../lib/auth";
 import { mainSite, useRemote } from "../lib/api";
 import { useInstall } from "../lib/pwa";
 import { Link, useLocation } from "../lib/router";
 import { companySite, sendPath } from "../lib/start";
+import { SUPPORT_EMAIL, supportLink } from "../lib/support";
 import { useWaiting } from "../lib/waiting";
 import { LoginDialog } from "./LoginDialog";
 import { Toaster } from "./Toast";
@@ -68,6 +69,9 @@ function AccountButton() {
           <Link role="menuitem" href="/ride" className={item}>
             <Bike className="h-4 w-4" /> Ride for a company
           </Link>
+          <a role="menuitem" href={supportLink()} className={item}>
+            <Mail className="h-4 w-4" /> Email support
+          </a>
           <button role="menuitem" type="button" onClick={() => void signOutUser()} className={`${item} text-deal`}>
             <LogOut className="h-4 w-4" /> Sign out
           </button>
@@ -189,6 +193,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-6 text-sm text-muted">
           <span>Parcel delivery by companies across Liberia.</span>
           <div className="flex gap-5">
+            <a href={supportLink()} className="hover:text-ink">{SUPPORT_EMAIL}</a>
             <Link href="/terms" className="hover:text-ink">Terms</Link>
             <Link href="/privacy" className="hover:text-ink">Privacy</Link>
             <a href={mainSite} className="hover:text-ink">Aura home</a>

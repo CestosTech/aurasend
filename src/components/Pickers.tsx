@@ -334,7 +334,7 @@ function Popover({
     const place = () => {
       const r = anchor.current?.getBoundingClientRect();
       if (!r) return;
-      const width = Math.max(r.width, 220);
+      const width = Math.min(Math.max(r.width, 320), window.innerWidth - 16);
       const left = Math.min(Math.max(8, r.left), window.innerWidth - width - 8);
       const below = window.innerHeight - r.bottom - 12;
       const above = r.top - 12;
@@ -375,7 +375,7 @@ function Popover({
       ref={panel}
       aria-label={label}
       style={style}
-      className={`fx-menu ${"bottom" in style ? "origin-bottom-left" : "origin-top-left"} fixed z-[70] overflow-y-auto rounded-2xl bg-white p-1.5 shadow-xl ring-1 ring-line`}
+      className={`fx-menu ${"bottom" in style ? "origin-bottom-left" : "origin-top-left"} no-scrollbar fixed z-[70] overflow-y-auto overscroll-contain rounded-2xl bg-white p-1.5 shadow-xl ring-1 ring-line`}
     >
       {children}
     </div>,
