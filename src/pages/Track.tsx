@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { friendly, request } from "../lib/api";
-import type { Point } from "../lib/maps";
-import { ENDED, money, statusText, vehicleLabel } from "../lib/send";
+import { between, type Point } from "../lib/maps";
+import { ENDED, km, money, statusText, vehicleLabel } from "../lib/send";
 import { useSeo } from "../lib/seo";
 import { LiveMap, type Pin } from "../components/LiveMap";
 import { Busy, Notice } from "../components/forms";
-import { Stops } from "../components/ui";
+import { LiveNote, Progress, Stops } from "../components/ui";
 
 type Trip = { status: string; outcome?: string | null; driverName: string | null; companyName?: string; vehicleType: string; vehicle: { make: string; model: string; color: string; plate: string } | null; pickupAddress: string; destinationAddress: string; pickupCoords?: Point; destinationCoords?: Point; driverLocation: Point | null; priceMinor?: number | null; recipientName?: string };
 
@@ -44,13 +44,16 @@ export function TrackPage({ token }: { token: string }) {
   ];
   return (
     <div className="mx-auto max-w-2xl space-y-4">
-      <LiveMap label="Parcel map" pins={pins} line={trip.pickupCoords && trip.destinationCoords ? [trip.pickupCoords, trip.destinationCoords] : undefined} className="h-[45dvh] rounded-2xl ring-1 ring-line" />
+      <LiveMap label="Parcel map" pins={pins} line={trip.pickupCoords && trip.destinationCoords ? [trip.pickupCoords, trip.destinationCoords] : undefined} className="-mx-3 -mt-4 h-[50dvh] sm:mx-0 sm:mt-0 sm:rounded-2xl sm:ring-1 sm:ring-line" />
       <section className="space-y-4 rounded-2xl bg-white p-5 ring-1 ring-line" aria-live="polite">
         <div>
           <p className="text-sm text-muted">{trip.recipientName ? `Parcel for ${trip.recipientName}` : "Your parcel"}</p>
           <h1 className="text-2xl font-extrabold">{statusText(trip)}</h1>
+          {trip.status === "in_progress" && trip.driverLocation && trip.destinationCoords && <p className="mt-1">About {km(between(trip.driverLocation, trip.destinationCoords))} from the drop-off, in a straight line.</p>}
+          <Progress d={trip} />
+          {trip.driverName && !ENDED.includes(trip.status) && <LiveNote live={!!trip.driverLocation} />}
           {trip.driverName && (
-            <p className="mt-1">
+            <p className="mt-3">
               {trip.driverName}
               {trip.companyName ? ` from ${trip.companyName}` : ""}, {[trip.vehicle?.color, trip.vehicle?.make].filter(Boolean).join(" ") || vehicleLabel(trip.vehicleType)}
               {trip.vehicle?.plate && <strong className="ml-2 rounded bg-gray-100 px-2 py-0.5">{trip.vehicle.plate}</strong>}

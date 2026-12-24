@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
-import { Copy, LoaderCircle, MessageCircle, Star } from "lucide-react";
+import { Copy, LoaderCircle, MessageCircle, RotateCcw, Star } from "lucide-react";
 import { command, friendly, useRemote } from "../lib/api";
 import { useUser } from "../lib/auth";
+import { useNearby } from "../lib/nearby";
 import { Link, navigate } from "../lib/router";
-import { act, clock, COLLECTED, day, enc, ENDED, minutes, money, PARCELS, SEARCHING, statusText, statusTone, vehicleLabel, whatsapp, type Delivery } from "../lib/send";
+import { act, clock, COLLECTED, day, enc, ENDED, minutes, money, PARCELS, SEARCHING, sendAgain, statusText, statusTone, vehicleLabel, whatsapp, type Delivery } from "../lib/send";
 import { useSeo } from "../lib/seo";
 import { LiveMap, type Pin } from "../components/LiveMap";
 import { Busy, Button, inputClass, Notice, Status } from "../components/forms";
 import { confirmDialog, toast } from "../components/Toast";
-import { Empty, Reach, Section, SignInGate, Stops, useNow } from "../components/ui";
+import { Empty, LiveNote, Progress, Reach, Section, SignInGate, Stops, useNow } from "../components/ui";
 
 export function DeliveriesPage() {
   useSeo({ title: "Your deliveries", noindex: true });
@@ -73,6 +74,7 @@ function Detail({ id }: { id: string }) {
   }, [uid, mine]);
   const [busy, setBusy] = useState(false);
   const now = useNow(1000);
+  const nearby = useNearby(mine && d && SEARCHING.includes(d.status) ? { rideId: id } : null, 8000);
   if (!d) return error ? <Notice error={error} retry={reload} /> : <Busy />;
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -107,6 +109,7 @@ function Detail({ id }: { id: string }) {
   const pins: Pin[] = [
     { id: "from", at: d.pickupCoords, kind: "pickup", label: "Pickup" },
     { id: "to", at: d.destinationCoords, kind: "dropoff", label: "Drop-off" },
+    ...nearby,
     ...(d.driverLocation ? [{ id: "rider", at: d.driverLocation, kind: "rider" as const, label: d.driverProfile?.name.split(" ")[0] }] : []),
   ];
   const v = d.vehicle ?? d.driverProfile?.vehicleDetails;
@@ -123,6 +126,8 @@ function Detail({ id }: { id: string }) {
           {SEARCHING.includes(d.status) && <p className="mt-1 text-sm text-muted">We ask the best rider near the pickup first, then the next. You can close this page.</p>}
           {d.eta && !collected && d.eta.pickupSeconds ? <p className="mt-1">At the pickup in about {minutes(d.eta.pickupSeconds)}, delivered by about {clock(d.eta.arrivalAt)}.</p> : null}
           {d.eta && d.status === "in_progress" && <p className="mt-1">Arriving at about {clock(d.eta.arrivalAt)}.</p>}
+          <Progress d={d} />
+          {live && d.driverId && <LiveNote live={!!d.driverLocation} seconds={d.driverLocation?.receivedAt && d.serverNow ? Math.max(0, Math.round((d.serverNow - d.driverLocation.receivedAt) / 1000)) : null} />}
           {d.closedReason && <p className="mt-1 text-sm">{d.companyName}: {d.closedReason}</p>}
           {d.status === "expired" && <p className="mt-1 text-sm text-muted">Nobody was free this time. Try again in a few minutes, or with another vehicle.</p>}
           {d.status === "search_decision" && (
@@ -205,12 +210,23 @@ function Detail({ id }: { id: string }) {
           </Button>
         )}
         {!live && (
-          <Link href="/" className="block rounded-full bg-flash px-5 py-3 text-center font-bold text-white">
-            Send another parcel
-          </Link>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Button
+              tone="secondary"
+              onClick={() => {
+                sendAgain.from = d;
+                navigate("/");
+              }}
+            >
+              <RotateCcw className="h-4 w-4" /> Send this again
+            </Button>
+            <Link href="/" className="block rounded-full bg-flash px-5 py-3 text-center font-bold text-white">
+              New delivery
+            </Link>
+          </div>
         )}
       </div>
-      <LiveMap label="Delivery map" pins={pins} line={[d.pickupCoords, d.destinationCoords]} className="order-first h-64 rounded-2xl ring-1 ring-line lg:sticky lg:top-20 lg:order-none lg:h-[calc(100dvh-6.5rem)]" />
+      <LiveMap label="Delivery map" pins={pins} line={[d.pickupCoords, d.destinationCoords]} className="order-first -mx-3 -mt-4 h-[45dvh] min-h-72 sm:-mx-4 lg:sticky lg:top-20 lg:order-none lg:m-0 lg:h-[calc(100dvh-6.5rem)] lg:rounded-2xl lg:ring-1 lg:ring-line" />
     </div>
   );
 }

@@ -1,11 +1,12 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Bike, Car, MapPin, Truck } from "lucide-react";
-import { ApiError, command, friendly, usePublic } from "../lib/api";
+import { ArrowUpDown, Bike, Car, ChevronRight, FileText, MapPin, Package, Shirt, Smartphone, Truck, Utensils } from "lucide-react";
+import { ApiError, command, friendly, useRemote } from "../lib/api";
 import { ensureAccount, requireLogin, useUser } from "../lib/auth";
 import type { Place, Point } from "../lib/maps";
+import { useNearby } from "../lib/nearby";
 import { fullPhone, useContact } from "../lib/profile";
 import { Link, navigate } from "../lib/router";
-import { clock, enc, km, minutes, money, newKey, PARCELS, SIZES, VEHICLES, type Delivery, type VehicleType } from "../lib/send";
+import { clock, enc, ENDED, km, minutes, money, newKey, PARCELS, sendAgain, SIZES, statusText, VEHICLES, type Delivery, type VehicleType } from "../lib/send";
 import { useSeo } from "../lib/seo";
 import { LiveMap, type Pin } from "../components/LiveMap";
 import { Busy, Button, Chips, Field, inputClass, Notice } from "../components/forms";
@@ -16,15 +17,18 @@ type Stop = { address: string; coords: Point };
 type Quote = { id: string; fareMinor: number; tripSeconds: number; pickupSeconds: number | null; arrivalAt: number | null; distanceMeters: number; expiresAt: number; reasons: string[] };
 const icons = { motorbike: Bike, kekeh: Bike, taxi: Car, suv: Truck };
 
+const kinds = { document: FileText, food: Utensils, clothing: Shirt, electronics: Smartphone, other: Package } as Record<string, typeof Bike>;
+const eatsSite = "https://eats.auralr.com";
+
 const getQuote = async (from: Stop, to: Stop, vehicleType: VehicleType, parcelSize: string) =>
   (await command<{ quote: Quote }>("/v1/rides/quote", { pickupCoords: from.coords, destinationCoords: to.coords, vehicleType, requestType: "delivery", parcelSize })).quote;
 
-function StopField({ name, stop, tone, onPick, onAddress }: { name: string; stop: Stop | null; tone: string; onPick: () => void; onAddress: (v: string) => void }) {
+function StopField({ name, prompt, stop, tone, onPick, onAddress }: { name: string; prompt: string; stop: Stop | null; tone: string; onPick: () => void; onAddress: (v: string) => void }) {
   if (!stop)
     return (
       <button type="button" onClick={onPick} className="flex w-full items-center gap-3 rounded-xl px-3.5 py-3.5 text-left ring-1 ring-line hover:ring-ink">
         <MapPin className={`h-5 w-5 shrink-0 ${tone}`} />
-        <span className="font-semibold">Choose {name}</span>
+        <span className="font-semibold">{prompt}</span>
       </button>
     );
   return (
@@ -47,14 +51,20 @@ export function HomePage() {
   const user = useUser();
   const real = !!user && !user.isAnonymous;
   const contact = useContact(real).data?.details;
-  const [from, setFrom] = useState<Stop | null>(null);
-  const [to, setTo] = useState<Stop | null>(null);
+  // "Send again" fills in a past delivery; the person checks it before accepting a price.
+  const [past] = useState(() => sendAgain.from);
+  useEffect(() => void (sendAgain.from = null), []);
+  const [from, setFrom] = useState<Stop | null>(past && { address: past.pickupAddress, coords: past.pickupCoords });
+  const [to, setTo] = useState<Stop | null>(past && { address: past.destinationAddress, coords: past.destinationCoords });
   const [picking, setPicking] = useState<"pickup" | "drop-off" | null>(null);
-  const [size, setSize] = useState("small");
-  const [vehicle, setVehicle] = useState<VehicleType>("motorbike");
+  const [size, setSize] = useState(past?.parcelSize || "small");
+  const [vehicle, setVehicle] = useState<VehicleType>(past?.vehicleType ?? "motorbike");
   const [quotes, setQuotes] = useState<Partial<Record<VehicleType, Quote>> | null>(null);
   const [round, setRound] = useState(0);
-  const [form, setForm] = useState({ parcelType: "other", senderName: "", senderPhone: "", recipientName: "", recipientPhone: "", notes: "", payer: "sender" as "sender" | "recipient" });
+  const [form, setForm] = useState({
+    parcelType: past?.parcelType ?? "", senderName: past?.riderName ?? "", senderPhone: past?.riderPhone ?? "", recipientName: past?.recipientName ?? "",
+    recipientPhone: past?.recipientPhone ?? "", notes: past?.notes ?? "", payer: past?.payer ?? ("sender" as "sender" | "recipient"),
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
@@ -101,6 +111,7 @@ export function HomePage() {
     if (!from || !to || !quote) return;
     const senderPhone = fullPhone(form.senderPhone);
     const recipientPhone = fullPhone(form.recipientPhone);
+    if (!form.parcelType) return setError("Choose what you're sending, at the top.");
     if (!from.address.trim() || !to.address.trim()) return setError("Describe both places: a street or landmark the rider can find.");
     if (!form.senderName.trim() || !senderPhone) return setError("Add the sender's name and a phone number, for example 0770 400 338.");
     if (!form.recipientName.trim() || !recipientPhone) return setError("Add the recipient's name and a phone number, for example 0770 400 338.");
@@ -146,19 +157,47 @@ export function HomePage() {
     }
   };
 
-  const pins = useMemo<Pin[]>(() => [...(from ? [{ id: "from", at: from.coords, kind: "pickup" as const, label: "Pickup" }] : []), ...(to ? [{ id: "to", at: to.coords, kind: "dropoff" as const, label: "Drop-off" }] : [])], [from?.coords, to?.coords]);
+  const food = form.parcelType === "food";
+  const riders = useNearby(from && { pickupCoords: from.coords, vehicleType: vehicle, requestType: "delivery" }, 15000);
+  const pins = useMemo<Pin[]>(() => [...riders, ...(from ? [{ id: "from", at: from.coords, kind: "pickup" as const, label: "Pickup" }] : []), ...(to ? [{ id: "to", at: to.coords, kind: "dropoff" as const, label: "Drop-off" }] : [])], [from?.coords, to?.coords, riders]);
 
   return (
     <>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,27rem)_1fr] lg:items-start">
         <div className="space-y-4">
+          <Moving signedIn={real} />
           <section className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-line sm:p-5">
-            <h1 className="text-2xl font-extrabold tracking-tight">Send a parcel</h1>
-            <StopField name="pickup" stop={from} tone="text-aura-dark" onPick={() => setPicking("pickup")} onAddress={(address) => setFrom((s) => s && { ...s, address })} />
-            <StopField name="drop-off" stop={to} tone="text-deal" onPick={() => setPicking("drop-off")} onAddress={(address) => setTo((s) => s && { ...s, address })} />
+            <h1 className="text-2xl font-extrabold tracking-tight">What are you sending?</h1>
+            <div role="radiogroup" aria-label="What are you sending?" className="grid grid-cols-5 gap-1.5">
+              {PARCELS.map((p) => {
+                const Icon = kinds[p.value];
+                const on = form.parcelType === p.value;
+                return (
+                  <button key={p.value} type="button" role="radio" aria-checked={on} aria-label={p.label} onClick={() => patch({ parcelType: p.value })} className={`flex min-w-0 flex-col items-center gap-1.5 rounded-xl py-3 text-[10px] font-semibold transition min-[400px]:text-[11px] ${on ? "bg-flash/8 text-flash-dark ring-2 ring-flash" : "bg-page hover:ring-1 hover:ring-ink"}`}>
+                    <Icon className="h-6 w-6" strokeWidth={1.8} />
+                    {p.value === "other" ? "Other" : p.label}
+                  </button>
+                );
+              })}
+            </div>
+            {food && (
+              <p className="fx-rise rounded-xl bg-gold/15 px-3 py-2.5 text-sm">
+                We collect food that is already ordered or cooked. Still choosing?{" "}
+                <a href={eatsSite} className="font-bold underline">
+                  Order on AuraEats
+                </a>
+              </p>
+            )}
+            <StopField name="pickup" prompt={food ? "Choose the restaurant or kitchen" : "Choose pickup"} stop={from} tone="text-aura-dark" onPick={() => setPicking("pickup")} onAddress={(address) => setFrom((s) => s && { ...s, address })} />
+            {from && to && (
+              <button type="button" onClick={() => (setFrom(to), setTo(from))} className="mx-auto flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold text-flash-dark hover:bg-flash/8">
+                <ArrowUpDown className="h-4 w-4" /> Swap
+              </button>
+            )}
+            <StopField name="drop-off" prompt="Choose drop-off" stop={to} tone="text-deal" onPick={() => setPicking("drop-off")} onAddress={(address) => setTo((s) => s && { ...s, address })} />
             <div>
-              <p className="mb-1.5 text-sm font-semibold">Parcel size</p>
-              <Chips label="Parcel size" value={size} options={SIZES} onChange={setSize} />
+              <p className="mb-1.5 text-sm font-semibold">Size</p>
+              <Chips label="Size" value={size} options={SIZES} onChange={setSize} />
             </div>
           </section>
 
@@ -199,11 +238,7 @@ export function HomePage() {
                 void send();
               }}
             >
-              <h2 className="text-lg font-extrabold">Who and what</h2>
-              <div>
-                <p className="mb-1.5 text-sm font-semibold">What are you sending?</p>
-                <Chips label="What are you sending?" value={form.parcelType} options={PARCELS.map((p) => [p.value, p.label])} onChange={(parcelType) => patch({ parcelType })} />
-              </div>
+              <h2 className="text-lg font-extrabold">Who is it from and for?</h2>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Sender's name">
                   <input autoComplete="name" maxLength={100} value={form.senderName} onChange={(e) => patch({ senderName: e.target.value })} className={inputClass} />
@@ -219,7 +254,7 @@ export function HomePage() {
                 </Field>
               </div>
               <Field label="Note for the rider (optional)">
-                <input maxLength={300} placeholder="Fragile, blue gate, call on arrival" value={form.notes} onChange={(e) => patch({ notes: e.target.value })} className={inputClass} />
+                <input maxLength={300} placeholder={food ? "Order number, name on the order, keep upright" : "Fragile, blue gate, call on arrival"} value={form.notes} onChange={(e) => patch({ notes: e.target.value })} className={inputClass} />
               </Field>
               <div>
                 <p className="mb-1.5 text-sm font-semibold">Who pays the rider?</p>
@@ -233,13 +268,12 @@ export function HomePage() {
             </form>
           )}
         </div>
-        <LiveMap label="Pickup and drop-off map" pins={pins} line={from && to ? [from.coords, to.coords] : undefined} className="order-first h-52 rounded-2xl ring-1 ring-line lg:sticky lg:top-20 lg:order-none lg:h-[calc(100dvh-6.5rem)]" />
+        <LiveMap label="Pickup and drop-off map" pins={pins} line={from && to ? [from.coords, to.coords] : undefined} className={`order-first -mx-3 -mt-4 sm:-mx-4 ${from && to ? "h-[36dvh] min-h-60" : "h-[44dvh] min-h-72"} lg:sticky lg:top-20 lg:order-none lg:m-0 lg:h-[calc(100dvh-6.5rem)] lg:rounded-2xl lg:ring-1 lg:ring-line`} />
       </div>
-      <Companies />
       {picking && (
         <Suspense fallback={null}>
           <PlacePicker
-            title={picking === "pickup" ? "Where is the parcel?" : "Where is it going?"}
+            title={picking === "pickup" ? (food ? "Where is the food?" : "Where is the parcel?") : "Where is it going?"}
             initial={(picking === "pickup" ? from : to)?.coords ?? null}
             onClose={() => setPicking(null)}
             onChoose={(p: Place) => {
@@ -253,18 +287,30 @@ export function HomePage() {
   );
 }
 
-function Companies() {
-  const { data } = usePublic<{ companies: { id: string; name: string; area: string; description: string }[] }>("/v1/delivery-companies");
+/** Deliveries on the way right now, one tap from the live map. */
+function Moving({ signedIn }: { signedIn: boolean }) {
+  const { data } = useRemote<{ deliveries: Delivery[] }>(signedIn ? "/v1/deliveries" : null, 15000);
+  const moving = data?.deliveries.filter((d) => !ENDED.includes(d.status)) ?? [];
+  if (!moving.length) return null;
   return (
-    <section className="mt-8 flex flex-col gap-5 rounded-2xl bg-aura-deep p-5 text-white sm:p-7 md:flex-row md:items-center md:justify-between">
-      <div className="max-w-2xl">
-        <h2 className="text-xl font-extrabold">Run a delivery company?</h2>
-        <p className="mt-1 text-white/80">Register your vehicles, invite your riders and watch your whole fleet on one map. Jobs near your riders reach them automatically.</p>
-        {!!data?.companies.length && <p className="mt-3 text-sm text-white/80">Delivering now: {data.companies.slice(0, 12).map((c) => c.name).join(", ")}</p>}
-      </div>
-      <Link href="/company" className="shrink-0 rounded-full bg-gold px-5 py-3 text-center text-sm font-extrabold text-ink">
-        Register your company
-      </Link>
+    <section aria-label="On the way now" className="space-y-2">
+      {moving.slice(0, 3).map((d) => (
+        <Link key={d.id} href={`/deliveries/${enc(d.id)}`} className="fx-rise flex items-center gap-3 rounded-2xl bg-ink p-4 text-white">
+          <span aria-hidden className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-aura" />
+          <span className="min-w-0 flex-1">
+            <span className="block font-bold">{statusText(d)}</span>
+            <span className="block truncate text-sm text-white/75">For {d.recipientName || d.destinationAddress}</span>
+          </span>
+          <span className="flex shrink-0 items-center text-sm font-bold">
+            Track live <ChevronRight className="h-4 w-4" />
+          </span>
+        </Link>
+      ))}
+      {moving.length > 3 && (
+        <Link href="/deliveries" className="block text-center text-sm font-semibold text-flash-dark">
+          See all {moving.length} on the way
+        </Link>
+      )}
     </section>
   );
 }

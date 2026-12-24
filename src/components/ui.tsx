@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { MessageCircle, Package, Phone } from "lucide-react";
+import { Check, MessageCircle, Package, Phone } from "lucide-react";
 import { authConfigured, requireLogin, useAuthState } from "../lib/auth";
-import { whatsapp } from "../lib/send";
+import { ago, whatsapp, type Delivery } from "../lib/send";
 import { Busy, Button } from "./forms";
 
 export function useNow(intervalMs = 1000) {
@@ -82,5 +82,37 @@ export function Stops({ from, to }: { from: ReactNode; to: ReactNode }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/** How far along a delivery is, from request to door. */
+export function Progress({ d }: { d: Pick<Delivery, "status" | "outcome"> }) {
+  if (["cancelled", "expired", "search_decision"].includes(d.status) || d.outcome === "returned") return null;
+  const at = d.status === "completed" ? 4 : d.status === "in_progress" ? 3 : ["accepted", "driver_en_route", "driver_arrived"].includes(d.status) ? 2 : 1;
+  return (
+    <ol className="mt-4 grid grid-cols-4 text-center text-xs" aria-label="Progress">
+      {["Requested", "Rider found", "Picked up", "Delivered"].map((name, i) => {
+        const done = i < at;
+        return (
+          <li key={name} aria-current={i === at - 1 ? "step" : undefined} className={`relative ${done ? "font-bold" : "text-muted"}`}>
+            {i > 0 && <span aria-hidden className={`absolute top-[11px] right-1/2 h-0.5 w-full ${done ? "bg-aura-dark" : "bg-line"}`} />}
+            <span aria-hidden className={`relative z-10 mx-auto mb-1 flex h-6 w-6 items-center justify-center rounded-full ${done ? "bg-aura-dark text-white" : "bg-white ring-2 ring-line"}`}>
+              {done && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+            </span>
+            {name}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Says whether the rider on the map is live right now. */
+export function LiveNote({ seconds, live }: { seconds?: number | null; live: boolean }) {
+  return (
+    <p className="mt-3 flex items-center gap-2 text-sm font-semibold">
+      <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${live ? "animate-pulse bg-aura" : "bg-gray-400"}`} />
+      {live ? `Live on the map${seconds != null ? `, updated ${seconds < 60 ? "just now" : ago(seconds)}` : ""}` : "Waiting for the rider's location. It comes back when their phone reconnects."}
+    </p>
   );
 }

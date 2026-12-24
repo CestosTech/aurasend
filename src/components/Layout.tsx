@@ -12,8 +12,9 @@ export type Mine = { companies: { id: string; name: string; role: string; status
 export function Logo() {
   return (
     <Link href="/" className="flex shrink-0 items-center gap-2" aria-label="AuraSend home">
-      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-flash text-white shadow-sm">
-        <Send className="h-5 w-5" strokeWidth={2.2} />
+      <span className="h-10 w-10 overflow-hidden rounded-xl ring-1 ring-line">
+        {/* The icon has wide margins for phone home screens; here it fills the tile. */}
+        <img src="/aura-icon-192.png" alt="" width={40} height={40} className="h-full w-full scale-[1.3]" />
       </span>
       <span className="text-xl font-extrabold tracking-tight">
         Aura<span className="text-flash">Send</span>
@@ -73,7 +74,8 @@ function AccountButton() {
   );
 }
 
-/** The person's own places first: a rider gets "Ride", a company "My fleet". */
+/** The person's own places first: a rider gets "Ride", a company "My fleet".
+ *  Customers aren't shown the company side; it is in the account menu. */
 function useTabs() {
   const { user } = useAuthState();
   const mine = useRemote<Mine>(user && !user.isAnonymous ? "/v1/delivery-companies/mine" : null).data;
@@ -82,7 +84,7 @@ function useTabs() {
     { href: "/", label: "Send", icon: Send, match: (p: string) => p === "/" },
     { href: "/deliveries", label: "Deliveries", icon: Package, match: (p: string) => p.startsWith("/deliveries") },
     ...(mine?.courier ? [{ href: "/ride", label: "Ride", icon: Bike, match: (p: string) => p.startsWith("/ride") }] : []),
-    { href: companies.length === 1 ? `/company/${companies[0].id}` : "/company", label: companies.length ? "My fleet" : "For companies", icon: Building2, match: (p: string) => p.startsWith("/company") },
+    ...(companies.length ? [{ href: companies.length === 1 ? `/company/${companies[0].id}` : "/company", label: "My fleet", icon: Building2, match: (p: string) => p.startsWith("/company") }] : []),
   ];
 }
 

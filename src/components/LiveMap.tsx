@@ -4,7 +4,7 @@ import { googleMaps, mapsKey, mapStyle, MONROVIA, type Point } from "../lib/maps
 // Pins and riders on one map. Google's map when this site has a key; a simple
 // drawing of the same positions when it doesn't or Google can't be reached.
 
-export type Pin = { id: string; at: Point; kind: "pickup" | "dropoff" | "rider"; label?: string; color?: string; faded?: boolean };
+export type Pin = { id: string; at: Point; kind: "pickup" | "dropoff" | "rider"; label?: string; color?: string; faded?: boolean; /** Shown for interest only: the map doesn't move to include it. */ quiet?: boolean };
 const colors = { pickup: "#048747", dropoff: "#e11d2e", rider: "#1d5bff" };
 const colorOf = (p: Pin) => (p.faded ? "#9ca3af" : p.color ?? colors[p.kind]);
 
@@ -18,6 +18,21 @@ const pinSvg = (p: Pin, active: boolean) => {
 };
 
 type Props = { pins: Pin[]; line?: Point[]; selected?: string | null; onSelect?: (id: string) => void; className?: string; label: string };
+
+/** Slides a marker to its new place, so a rider moves instead of jumping. */
+function glide(marker: any, to: Point) {
+  clearInterval(marker.gliding);
+  const from = marker.getPosition();
+  const start = Date.now();
+  const a = from && { lat: from.lat(), lng: from.lng() };
+  if (!a || matchMedia("(prefers-reduced-motion: reduce)").matches || document.visibilityState !== "visible") return marker.setPosition(to);
+  if (a.lat === to.lat && a.lng === to.lng) return;
+  marker.gliding = setInterval(() => {
+    const t = Math.min(1, (Date.now() - start) / 1000);
+    marker.setPosition({ lat: a.lat + (to.lat - a.lat) * t, lng: a.lng + (to.lng - a.lng) * t });
+    if (t === 1) clearInterval(marker.gliding);
+  }, 40);
+}
 
 export function LiveMap(props: Props) {
   const [plain, setPlain] = useState(!mapsKey);
@@ -50,6 +65,7 @@ function GoogleMap({ pins, line, selected, onSelect, onFail }: Props & { onFail:
     const seen = new Set(pins.map((p) => p.id));
     for (const [id, m] of markers.current)
       if (!seen.has(id)) {
+        clearInterval(m.gliding);
         m.setMap(null);
         markers.current.delete(id);
       }
@@ -60,7 +76,7 @@ function GoogleMap({ pins, line, selected, onSelect, onFail }: Props & { onFail:
         m.addListener("click", () => select.current?.(p.id));
         markers.current.set(p.id, m);
       }
-      m.setPosition(p.at);
+      glide(m, p.at);
       m.setTitle(p.label ?? "");
       m.setIcon({ url: pinSvg(p, p.id === selected), anchor: new g.Point(16, p.kind === "rider" ? 16 : 30), labelOrigin: new g.Point(16, 40) });
       m.setLabel(p.kind === "rider" && p.label ? { text: p.label, fontSize: "11px", fontWeight: "700", color: "#111827", className: "map-label" } : null);
@@ -76,19 +92,26 @@ function GoogleMap({ pins, line, selected, onSelect, onFail }: Props & { onFail:
   }, [map, lineKey]);
   // Fit when the set of pins changes, not on every movement, so the map
   // doesn't jump while someone is looking at it.
-  const fitKey = pins.map((p) => (p.kind === "rider" ? p.id : `${p.id}${p.at.lat}${p.at.lng}`)).sort().join();
+  const framed = pins.filter((p) => !p.quiet);
+  const fitKey = framed.map((p) => (p.kind === "rider" ? p.id : `${p.id}${p.at.lat}${p.at.lng}`)).sort().join();
   useEffect(() => {
-    if (!map || !pins.length) return;
+    if (!map || !framed.length) return;
     const g = (window as any).google.maps;
-    if (pins.length === 1) {
-      map.setCenter(pins[0].at);
-      map.setZoom(15);
+    if (framed.length === 1) {
+      map.setCenter(framed[0].at);
+      map.setZoom(14);
       return;
     }
     const bounds = new g.LatLngBounds();
-    pins.forEach((p) => bounds.extend(p.at));
+    framed.forEach((p) => bounds.extend(p.at));
     map.fitBounds(bounds, 56);
   }, [map, fitKey]);
+  // One rider being followed: bring them back if they ride off the edge.
+  const riders = framed.filter((p) => p.kind === "rider");
+  const followed = riders.length === 1 && !onSelect ? riders[0].at : null;
+  useEffect(() => {
+    if (map && followed && map.getBounds()?.contains(followed) === false) map.panTo(followed);
+  }, [map, followed?.lat, followed?.lng]);
   useEffect(() => {
     const p = pins.find((x) => x.id === selected);
     if (!map || !p) return;
