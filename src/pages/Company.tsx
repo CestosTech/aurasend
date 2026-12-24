@@ -15,7 +15,7 @@ import { Empty, PinScreen, Reach, Section, SignInGate, Stops } from "../componen
 
 const PlacePicker = lazy(() => import("../components/PlacePicker"));
 type Company = { id: string; name: string; phone: string; address: string; area: string; description: string; coords: Point | null; status: string; active: boolean; canManage: boolean; isOwner: boolean };
-type Invite = { id: string; name: string; phone: string; token: string; vehicleId: string | null; expiresAt: number };
+type Invite = { id: string; name: string; phone: string; email: string; token: string; vehicleId: string | null; expiresAt: number };
 type Fleet = { company: Company; riders: FleetRider[]; vehicles: Vehicle[]; invites: Invite[]; at: number };
 
 export function CompanyPage({ id, tab }: { id?: string; tab?: string }) {
@@ -217,7 +217,7 @@ function Panel({ id, tab }: { id: string; tab: string }) {
       {tab === "settings" && company.canManage && (
         <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
           <CompanyForm company={company} onDone={reload} />
-          <Team id={id} />
+          <Team id={id} isOwner={company.isOwner} />
         </div>
       )}
     </div>
@@ -425,7 +425,7 @@ function VehicleForm({ vehicle, base, onClose, onSaved, send }: { vehicle: Parti
   );
 }
 
-const inviteText = (i: Invite, company: string) => `Hello ${i.name}, join ${company} as a rider on AuraSend. Open this link on your phone: ${location.origin}/join/${i.token}`;
+const inviteText = (i: Invite, company: string) => `Hello ${i.name}, join ${company} as a rider on AuraSend. Open this link on your phone and sign in with ${i.email}: ${location.origin}/join/${i.token}`;
 
 function RidersTab({ fleet, base, send, reload }: { fleet: Fleet; base: string; send: Send; reload: () => void }) {
   const [inviting, setInviting] = useState(false);
@@ -468,6 +468,7 @@ function RidersTab({ fleet, base, send, reload }: { fleet: Fleet; base: string; 
               <li key={i.id} className="flex flex-wrap items-center gap-3 py-3">
                 <span className="min-w-36 flex-1">
                   <strong className="block">{i.name}</strong>
+                  <span className="block text-sm break-all text-muted">{i.email}</span>
                   <span className="text-sm text-muted">Link works until {day(i.expiresAt)}</span>
                 </span>
                 {manage && (
@@ -504,15 +505,15 @@ function PersonFields({ form, patch }: { form: { name: string; phone: string }; 
 }
 
 function InviteForm({ base, vehicles, onClose, onSaved }: { base: string; vehicles: { value: string; label: string }[]; onClose: () => void; onSaved: () => void }) {
-  const [form, setForm] = useState({ name: "", phone: "", vehicleId: "" });
+  const [form, setForm] = useState({ name: "", phone: "", email: "", vehicleId: "" });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
-      await command(`${base}/invites`, { ...form, vehicleId: form.vehicleId || null });
-      toast("Now send the rider their link");
+      const { emailed } = await command<{ emailed: boolean }>(`${base}/invites`, { ...form, vehicleId: form.vehicleId || null });
+      toast(emailed ? "We are emailing the link. You can also send it on WhatsApp." : "Now send the rider their link");
       onSaved();
       onClose();
     } catch (e) {
@@ -524,6 +525,9 @@ function InviteForm({ base, vehicles, onClose, onSaved }: { base: string; vehicl
     <Dialog title="Invite a rider" onClose={onClose} footer={<Button className="w-full" disabled={busy} onClick={() => void save()}>{busy ? "Creating…" : "Create invitation link"}</Button>}>
       <div className="space-y-4">
         <PersonFields form={form} patch={(p) => setForm((f) => ({ ...f, ...p }))} />
+        <Field label="Google email" hint="They must sign in with this account to join.">
+          <input type="email" inputMode="email" autoCapitalize="none" maxLength={254} placeholder="name@gmail.com" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} className={inputClass} />
+        </Field>
         <Dropdown label="Vehicle" showLabel value={form.vehicleId} options={vehicles} onChange={(vehicleId) => setForm((f) => ({ ...f, vehicleId }))} />
         <Notice error={error} />
       </div>
@@ -612,34 +616,70 @@ function ReportTab({ base }: { base: string }) {
   );
 }
 
-function Team({ id }: { id: string }) {
-  const path = `/v1/business/${enc(id)}/invitations`;
-  const { data, error, reload } = useRemote<{ invitations: { id: string; contact: string; status: string; token: string }[] }>(path);
+type Member = { uid: string; name: string; email: string; role: string };
+type TeamInvite = { id: string; contact: string; status: string; token: string; role?: string };
+const roleName = (role?: string) => (role === "manager" ? "Administrator" : "Dispatcher");
+
+function Team({ id, isOwner }: { id: string; isOwner: boolean }) {
+  const invitations = `/v1/business/${enc(id)}/invitations`;
+  const team = useRemote<{ members: Member[] }>(`/v1/delivery-companies/${enc(id)}/team`);
+  const { data, error, reload } = useRemote<{ invitations: TeamInvite[] }>(invitations);
   const [contact, setContact] = useState("");
+  const [role, setRole] = useState("merchant");
+  const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const add = async () => {
+  const run = async (path: string, body: object, done: (r: { emailed?: boolean }) => string) => {
     setFailed(null);
+    setBusy(true);
     try {
-      await command(path, { contact });
-      setContact("");
-      reload();
+      toast(done(await command<{ emailed?: boolean }>(path, body)));
+      return true;
     } catch (e) {
       setFailed(friendly(e));
+      return false;
+    } finally {
+      setBusy(false);
+      reload();
+      team.reload();
     }
   };
+  const add = async () => {
+    if (await run(invitations, { contact, role }, (r) => (r.emailed ? "Invited. We are emailing them the link." : "Invited. Copy the link and send it to them."))) setContact("");
+  };
+  const waiting = data?.invitations.filter((i) => i.status === "pending") ?? [];
   return (
-    <Section title="Dispatchers">
-      <p className="mb-3 text-sm text-muted">Dispatchers watch the map and handle jobs. Only you can change vehicles, riders and company details.</p>
-      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void add(); }}>
-        <input type="email" aria-label="Dispatcher's email" placeholder="Their Google email" value={contact} onChange={(e) => setContact(e.target.value)} className={inputClass} />
-        <Button type="submit" disabled={!contact.trim()}>Invite</Button>
+    <Section title="Administrators and dispatchers">
+      <p className="mb-3 text-sm text-muted">Administrators can change vehicles, riders and company details. Dispatchers watch the map and handle jobs.{isOwner ? "" : " Only the owner can add or remove administrators."}</p>
+      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+        {isOwner && <Chips label="Role" value={role} options={[["merchant", "Dispatcher"], ["manager", "Administrator"]]} onChange={setRole} />}
+        <div className="flex gap-2">
+          <input type="email" autoCapitalize="none" aria-label="Their Google email" placeholder="Their Google email" value={contact} onChange={(e) => setContact(e.target.value)} className={inputClass} />
+          <Button type="submit" disabled={busy || !contact.trim()}>Invite</Button>
+        </div>
       </form>
-      <div className="mt-3"><Notice error={failed ?? error} /></div>
+      <div className="mt-3"><Notice error={failed ?? error ?? team.error} /></div>
       <ul className="mt-2 divide-y divide-line">
-        {data?.invitations.map((i) => (
-          <li key={i.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-            <span className="min-w-0 truncate">{i.contact}</span>
-            {i.status === "pending" ? <Button tone="secondary" onClick={() => void navigator.clipboard.writeText(`${location.origin}/team?token=${enc(i.token)}`).then(() => toast("Link copied. Send it to them."), () => toast("Could not copy the link"))}>Copy link</Button> : <Status status={i.status === "accepted" ? "active" : "draft"}>{i.status === "accepted" ? "Joined" : i.status}</Status>}
+        {team.data?.members.map((m) => (
+          <li key={m.uid} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+            <span className="min-w-0">
+              <strong className="block truncate">{m.name}</strong>
+              <span className="block truncate text-muted">{roleName(m.role)}{m.email ? `, ${m.email}` : ""}</span>
+            </span>
+            {(isOwner || m.role !== "manager") && (
+              <Button tone="ghost" disabled={busy} aria-label={`Remove ${m.name}`} onClick={async () => (await confirmDialog(`Remove ${m.name}?`, "They lose access to this company at once.", "Remove")) && void run(`/v1/delivery-companies/${enc(id)}/team/remove`, { uid: m.uid }, () => `${m.name} was removed`)}>Remove</Button>
+            )}
+          </li>
+        ))}
+        {waiting.map((i) => (
+          <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+            <span className="min-w-0">
+              <span className="block truncate">{i.contact}</span>
+              <span className="text-muted">{roleName(i.role)}, not joined yet</span>
+            </span>
+            <span className="flex gap-1">
+              <Button tone="secondary" onClick={() => void navigator.clipboard.writeText(`${location.origin}/team?token=${enc(i.token)}`).then(() => toast("Link copied. Send it to them."), () => toast("Could not copy the link"))}>Copy link</Button>
+              {(isOwner || i.role !== "manager") && <Button tone="ghost" disabled={busy} onClick={() => void run(`${invitations}/${enc(i.id)}/revoke`, {}, () => "Invitation cancelled")}>Cancel</Button>}
+            </span>
           </li>
         ))}
       </ul>

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { command, friendly, useRemote } from "../lib/api";
+import { useAuthState } from "../lib/auth";
 import { navigate, useLocation } from "../lib/router";
 import { enc } from "../lib/send";
 import { useSeo } from "../lib/seo";
@@ -17,11 +18,12 @@ export function JoinRiderPage({ token }: { token: string }) {
 }
 
 function JoinRider({ token }: { token: string }) {
-  const { data, error } = useRemote<{ invite: { companyName: string; name: string; status: string } }>(`/v1/delivery-invites/${enc(token)}`);
+  const { data, error } = useRemote<{ invite: { companyName: string; name: string; email: string; status: string } }>(`/v1/delivery-invites/${enc(token)}`);
+  const { user } = useAuthState();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   if (!data) return error ? <Notice error={error} /> : <Busy />;
-  const { companyName, name, status } = data.invite;
+  const { companyName, name, email, status } = data.invite;
   const accept = async () => {
     setBusy(true);
     try {
@@ -40,6 +42,9 @@ function JoinRider({ token }: { token: string }) {
           <p className="text-sm">
             This invitation is for <strong>{name}</strong>. Once you join, {companyName} sees where you are while you are online, and gives you your vehicle.
           </p>
+          <p className="mt-2 text-sm">
+            Use the Google account <strong className="break-all">{email}</strong>.{user?.email ? ` You are signed in as ${user.email}.` : ""}
+          </p>
           <p className="mt-2 text-sm text-muted">You can ride for one company at a time. If you also drive passengers with Aura, you'll get parcels only while you are with this company.</p>
           <div className="mt-4 space-y-3">
             <Notice error={failed} />
@@ -55,9 +60,9 @@ function JoinRider({ token }: { token: string }) {
   );
 }
 
-/** For dispatchers: the invitation is tied to their email or phone. */
+/** For administrators and dispatchers: the invitation is tied to their email. */
 export function JoinTeamPage() {
-  useSeo({ title: "Join a dispatch team", noindex: true });
+  useSeo({ title: "Join a delivery company", noindex: true });
   const token = useLocation().params.get("token") ?? "";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,8 +79,8 @@ export function JoinTeamPage() {
   };
   return (
     <SignInGate reason="Sign in with the email address your invitation was sent to.">
-      <Section title="Join a dispatch team" className="mx-auto max-w-md">
-        <p className="mb-4 text-sm">Dispatchers see the company's live map and jobs, and can move jobs between riders.</p>
+      <Section title="Join a delivery company" className="mx-auto max-w-md">
+        <p className="mb-4 text-sm">You will see the company's live map and jobs. Administrators can also change vehicles, riders and company details.</p>
         <div className="space-y-3">
           <Notice error={error} />
           <Button className="w-full" disabled={busy || !token} onClick={() => void accept()}>
