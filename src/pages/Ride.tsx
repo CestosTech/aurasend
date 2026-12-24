@@ -1,0 +1,266 @@
+import { useEffect, useRef, useState } from "react";
+import { Navigation } from "lucide-react";
+import { command, friendly, useRemote } from "../lib/api";
+import type { Point } from "../lib/maps";
+import { act, directions, enc, km, money, PARCELS, statusText, vehicleLabel, type Delivery, type Vehicle } from "../lib/send";
+import { useSeo } from "../lib/seo";
+import { LiveMap, type Pin } from "../components/LiveMap";
+import { Busy, Button, Field, inputClass, Notice, Switch } from "../components/forms";
+import { PushSetting } from "../components/PushCard";
+import { confirmDialog, toast } from "../components/Toast";
+import { Empty, Reach, Section, SignInGate, Stops, useNow } from "../components/ui";
+
+type Courier = { company: { id: string; name: string; phone: string }; name: string; vehicle: Vehicle | null; ready: boolean; reason: string; presence: { online: boolean; location: Point | null } | null; job: Delivery | null; serverNow: number };
+
+export function RidePage() {
+  useSeo({ title: "Ride", noindex: true });
+  return (
+    <SignInGate reason="Sign in with the account you joined your delivery company with.">
+      <Ride />
+    </SignInGate>
+  );
+}
+
+/** Sends this phone's position every 10 seconds while the rider is online. */
+function useSharing(on: boolean, vehicleType: string | undefined, after: () => void) {
+  const [at, setAt] = useState<Point | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const done = useRef(after);
+  done.current = after;
+  useEffect(() => {
+    if (!on || !vehicleType) return;
+    if (!navigator.geolocation) return setProblem("This browser can't share your location.");
+    let last: GeolocationPosition | null = null;
+    let sent = 0;
+    let sending = false;
+    const send = async () => {
+      // The same fix is never sent twice; the server refuses old ones.
+      if (!last || sending || last.timestamp <= sent || Date.now() - last.timestamp > 25000) return;
+      sending = true;
+      const { latitude: lat, longitude: lng, accuracy } = last.coords;
+      const capturedAt = Math.round(last.timestamp);
+      try {
+        await command("/v1/ride-driver/presence", { online: true, available: true, vehicleType, location: { lat, lng, accuracy, capturedAt } });
+        const first = !sent;
+        sent = capturedAt;
+        setAt({ lat, lng });
+        setProblem(null);
+        if (first) done.current();
+      } catch (e) {
+        setProblem(accuracy > 100 ? "Your GPS signal is weak. Move into the open for a clearer signal." : friendly(e));
+      } finally {
+        sending = false;
+      }
+    };
+    const refused = (e: GeolocationPositionError) => setProblem(e.code === 1 ? "Allow location for this site in your browser settings, then go online again." : "Waiting for a GPS signal…");
+    const found = (p: GeolocationPosition) => {
+      const first = !last;
+      last = p;
+      if (first) void send();
+    };
+    const watch = navigator.geolocation.watchPosition(found, refused, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+    // A parked phone may stop reporting, so ask for a new fix each time too.
+    const timer = setInterval(() => navigator.geolocation.getCurrentPosition((p) => ((last = p), void send()), refused, { enableHighAccuracy: true, maximumAge: 0, timeout: 9000 }), 10000);
+    // Riders stay findable only while the page is awake, so keep the screen on.
+    let lock: { release: () => Promise<void> } | null = null;
+    const stayAwake = () => document.visibilityState === "visible" && void (navigator as any).wakeLock?.request("screen").then((l: any) => (lock = l)).catch(() => {});
+    stayAwake();
+    document.addEventListener("visibilitychange", stayAwake);
+    return () => {
+      navigator.geolocation.clearWatch(watch);
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", stayAwake);
+      void lock?.release().catch(() => {});
+    };
+  }, [on, vehicleType]);
+  return { at, problem };
+}
+
+function Ride() {
+  const { data, error, reload } = useRemote<Courier>("/v1/delivery-courier", 3000);
+  const [wants, setWants] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const online = wants ?? data?.presence?.online ?? false;
+  const { at, problem } = useSharing(online && !!data?.vehicle, data?.vehicle?.type, reload);
+  if (!data)
+    return error ? (
+      <Empty title="Not a rider yet">
+        <p>{error}</p>
+        <Button className="mt-4" tone="secondary" onClick={reload}>Try again</Button>
+      </Empty>
+    ) : (
+      <Busy />
+    );
+
+  const { job, vehicle } = data;
+  const setOnline = async (on: boolean) => {
+    setWants(on);
+    if (on || !vehicle) return;
+    try {
+      await command("/v1/ride-driver/presence", { online: false, available: false, vehicleType: vehicle.type });
+      reload();
+    } catch (e) {
+      setWants(true);
+      toast(friendly(e));
+    }
+  };
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      toast(friendly(e));
+    } finally {
+      reload();
+      setBusy(false);
+    }
+  };
+  const me = at ?? data.presence?.location ?? null;
+  const pins: Pin[] = [
+    ...(me ? [{ id: "me", at: me, kind: "rider" as const, label: "You" }] : []),
+    ...(job ? [{ id: "from", at: job.pickupCoords, kind: "pickup" as const, label: "Pickup" }, { id: "to", at: job.destinationCoords, kind: "dropoff" as const, label: "Drop-off" }] : []),
+  ];
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,27rem)_1fr] lg:items-start">
+      <div className="space-y-4">
+        <div>
+          <h1 className="text-2xl font-extrabold">{data.name}</h1>
+          <p className="text-sm text-muted">
+            {data.company.name}
+            {vehicle ? `, ${vehicleLabel(vehicle.type)} ${vehicle.plate}` : ""}
+          </p>
+        </div>
+        {!data.ready && !job && <Notice error={data.reason} />}
+        {(!job || job.status === "driver_notified") && <Switch checked={online} disabled={!data.ready && !online} onChange={(v) => void setOnline(v)} label={online ? "You are online" : "You are offline"} hint={online ? "Keep this page open to get jobs." : "Go online to get jobs near you."} />}
+        {online && <Notice error={problem} />}
+        {job ? <JobCard job={job} companyId={data.company.id} companyPhone={data.company.phone} busy={busy} run={run} serverNow={data.serverNow} /> : online && !problem && <Section title="Waiting for a job">New jobs show here and ring. They stay open for less than a minute.</Section>}
+        <PushSetting />
+      </div>
+      <LiveMap label="Your map" pins={pins} line={job ? [job.pickupCoords, job.destinationCoords] : undefined} className="order-first h-56 rounded-2xl ring-1 ring-line lg:sticky lg:top-20 lg:order-none lg:h-[calc(100dvh-6.5rem)]" />
+    </div>
+  );
+}
+
+function ring() {
+  navigator.vibrate?.([300, 150, 300]);
+  try {
+    const audio = new AudioContext();
+    [0, 0.35, 0.7].forEach((t) => {
+      const o = audio.createOscillator();
+      const g = audio.createGain();
+      o.frequency.value = 880;
+      g.gain.setValueAtTime(0.25, audio.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + t + 0.3);
+      o.connect(g).connect(audio.destination);
+      o.start(audio.currentTime + t);
+      o.stop(audio.currentTime + t + 0.3);
+    });
+    setTimeout(() => void audio.close(), 1500);
+  } catch {
+    /* the browser wants a tap first */
+  }
+}
+
+function JobCard({ job, companyId, companyPhone, busy, run, serverNow }: { job: Delivery; companyId: string; companyPhone: string; busy: boolean; run: (fn: () => Promise<unknown>) => Promise<void>; serverNow: number }) {
+  const offered = job.status === "driver_notified";
+  const [code, setCode] = useState("");
+  const now = useNow(1000);
+  const skew = useRef(serverNow - Date.now());
+  skew.current = serverNow - Date.now() > skew.current ? serverNow - Date.now() : skew.current;
+  useEffect(() => {
+    if (offered) ring();
+  }, [offered, job.id]);
+  useEffect(() => setCode(""), [job.status]);
+
+  const respond = (action: "accept" | "reject") => run(() => command(`/v1/rides/${enc(job.id)}/respond`, { action, expectedVersion: job.version }));
+  const price = money(job.agreedPriceMinor ?? job.quotedFareMinor);
+  const what = `${PARCELS.find((p) => p.value === job.parcelType)?.label ?? "Parcel"}, ${job.parcelSize}`;
+  if (offered) {
+    const left = Math.max(0, Math.round(((job.offerExpiresAt ?? 0) - now - skew.current) / 1000));
+    return (
+      <section className="space-y-4 rounded-2xl bg-white p-5 ring-2 ring-flash" aria-live="assertive">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="font-bold text-flash-dark">New delivery, {left} s to answer</p>
+            <p className="text-3xl font-extrabold">{price}</p>
+          </div>
+          <p className="text-right text-sm text-muted">
+            {km(job.distanceMeters)}
+            <br />
+            {what}
+          </p>
+        </div>
+        <Stops from={job.pickupAddress} to={job.destinationAddress} />
+        <div className="grid grid-cols-[1fr_2fr] gap-2">
+          <Button tone="secondary" disabled={busy} onClick={() => void respond("reject")}>Skip</Button>
+          <Button className="py-3.5 text-base" disabled={busy} onClick={() => void respond("accept")}>Accept</Button>
+        </div>
+      </section>
+    );
+  }
+
+  const step = {
+    accepted: { title: "Job accepted", label: "Start, going to pickup", action: "driver_en_route" },
+    driver_en_route: { title: "Go to the pickup", label: "I'm at the pickup", action: "driver_arrived" },
+    driver_arrived: { title: "Collect the parcel", label: "Parcel collected", action: "in_progress", code: "Pickup PIN", hint: "The sender has a 4-digit PIN." },
+    in_progress: { title: "Take it to the drop-off", label: "Parcel delivered", action: "completed", code: "Delivery code", hint: `${job.recipientName || "The recipient"} has a 4-digit code.` },
+  }[job.status] as { title: string; label: string; action: string; code?: string; hint?: string } | undefined;
+  const collected = job.status === "in_progress";
+  const person = collected ? { name: job.recipientName || "Recipient", phone: job.recipientPhone } : { name: job.riderName || "Sender", phone: job.riderPhone };
+  const collectHere = job.payer === "recipient" ? collected : !collected;
+  // Parcels sent from the main Aura app have no recipient code.
+  const needsCode = !!step?.code && (!collected || !!job.concurrent);
+  return (
+    <section className="space-y-4 rounded-2xl bg-white p-5 ring-1 ring-line">
+      <div className="flex items-start justify-between gap-3">
+        <h2 className="text-xl font-extrabold">{step?.title ?? statusText(job)}</h2>
+        <strong className="text-xl">{price}</strong>
+      </div>
+      <Stops from={job.pickupAddress} to={job.destinationAddress} />
+      <div className="flex items-center gap-3 rounded-xl bg-page p-3">
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs text-muted">{collected ? "Recipient" : "Sender"}</span>
+          <span className="block truncate font-bold">{person.name}</span>
+        </span>
+        <Reach name={person.name} phone={person.phone} />
+        <a href={directions(collected ? job.destinationCoords : job.pickupCoords)} target="_blank" rel="noopener noreferrer" className="flex h-10 items-center gap-1.5 rounded-full bg-ink px-4 text-sm font-bold text-white">
+          <Navigation className="h-4 w-4" /> Directions
+        </a>
+      </div>
+      <p className="text-sm">
+        {what}. {job.notes}
+      </p>
+      <p className={`rounded-xl p-3 text-sm font-semibold ${collectHere ? "bg-gold/20" : "bg-page"}`}>{collectHere ? `Collect ${price} from ${person.name} here.` : job.payer === "recipient" ? `The recipient pays ${price} at drop-off.` : "Already paid at pickup."}</p>
+      {step && (
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(() => act(job, step.action, collected ? { code } : { pin: code }));
+          }}
+        >
+          {needsCode && (
+            <Field label={step.code!} hint={step.hint}>
+              <input inputMode="numeric" autoComplete="off" maxLength={4} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} className={`${inputClass} text-center text-2xl font-extrabold tracking-[0.4em]`} />
+            </Field>
+          )}
+          <Button type="submit" className="w-full py-3.5 text-base" disabled={busy || (needsCode && code.length !== 4)}>
+            {step.label}
+          </Button>
+        </form>
+      )}
+      {collected ? (
+        <p className="text-sm text-muted">
+          Can't deliver it, or no code? <a href={`tel:${companyPhone}`} className="font-semibold underline">Call your dispatcher</a>, who can close the job.
+        </p>
+      ) : (
+        job.companyId && (
+          <button type="button" disabled={busy} className="text-sm font-semibold text-deal underline" onClick={async () => (await confirmDialog("Give up this job?", "It goes to another rider.", "Give it up")) && run(() => command(`/v1/delivery-companies/${enc(companyId)}/jobs/${enc(job.id)}`, { action: "release", expectedVersion: job.version }))}>
+            I can't do this job
+          </button>
+        )
+      )}
+    </section>
+  );
+}

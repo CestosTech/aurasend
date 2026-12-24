@@ -1,0 +1,171 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Bike, Building2, ChevronDown, LogOut, Package, Send, Share, User, UserPen, X } from "lucide-react";
+import { authConfigured, requireLogin, signOutUser, useAuthState } from "../lib/auth";
+import { mainSite, useRemote } from "../lib/api";
+import { useInstall } from "../lib/pwa";
+import { Link, useLocation } from "../lib/router";
+import { LoginDialog } from "./LoginDialog";
+import { Toaster } from "./Toast";
+
+export type Mine = { companies: { id: string; name: string; role: string; status: string; open: boolean }[]; courier: { companyId: string; companyName: string } | null };
+
+export function Logo() {
+  return (
+    <Link href="/" className="flex shrink-0 items-center gap-2" aria-label="AuraSend home">
+      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-flash text-white shadow-sm">
+        <Send className="h-5 w-5" strokeWidth={2.2} />
+      </span>
+      <span className="text-xl font-extrabold tracking-tight">
+        Aura<span className="text-flash">Send</span>
+      </span>
+    </Link>
+  );
+}
+
+function AccountButton() {
+  const { user, ready } = useAuthState();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open]);
+  if (!authConfigured) return null;
+  if (!user || user.isAnonymous)
+    return (
+      <button type="button" disabled={!ready} onClick={() => void requireLogin()} className="flex items-center gap-1.5 text-sm font-semibold" aria-label="Sign in">
+        <User className="h-6 w-6 md:h-5 md:w-5" /> <span className="hidden md:inline">Sign in</span>
+      </button>
+    );
+  const first = user.displayName?.split(" ")[0] || user.phoneNumber || "there";
+  const item = "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-semibold hover:bg-gray-50";
+  return (
+    <div ref={box} className="relative">
+      <button type="button" aria-label="Your account" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex items-center gap-1.5 text-sm font-semibold">
+        <User className="h-6 w-6 md:h-5 md:w-5" />
+        <span className="hidden max-w-28 truncate md:inline">Hi, {first}</span>
+        <ChevronDown className="hidden h-4 w-4 text-muted md:block" />
+      </button>
+      {open && (
+        <div role="menu" className="fx-menu absolute top-9 right-0 z-50 w-56 origin-top-right rounded-2xl bg-white p-1.5 shadow-xl ring-1 ring-line" onClick={() => setOpen(false)}>
+          <Link role="menuitem" href="/profile" className={item}>
+            <UserPen className="h-4 w-4" /> Your profile
+          </Link>
+          <Link role="menuitem" href="/company" className={item}>
+            <Building2 className="h-4 w-4" /> Delivery companies
+          </Link>
+          <Link role="menuitem" href="/ride" className={item}>
+            <Bike className="h-4 w-4" /> Ride for a company
+          </Link>
+          <button role="menuitem" type="button" onClick={() => void signOutUser()} className={`${item} text-deal`}>
+            <LogOut className="h-4 w-4" /> Sign out
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The person's own places first: a rider gets "Ride", a company "My fleet". */
+function useTabs() {
+  const { user } = useAuthState();
+  const mine = useRemote<Mine>(user && !user.isAnonymous ? "/v1/delivery-companies/mine" : null).data;
+  const companies = mine?.companies.filter((c) => c.open) ?? [];
+  return [
+    { href: "/", label: "Send", icon: Send, match: (p: string) => p === "/" },
+    { href: "/deliveries", label: "Deliveries", icon: Package, match: (p: string) => p.startsWith("/deliveries") },
+    ...(mine?.courier ? [{ href: "/ride", label: "Ride", icon: Bike, match: (p: string) => p.startsWith("/ride") }] : []),
+    { href: companies.length === 1 ? `/company/${companies[0].id}` : "/company", label: companies.length ? "My fleet" : "For companies", icon: Building2, match: (p: string) => p.startsWith("/company") },
+  ];
+}
+
+function InstallBanner() {
+  const { mode, install, dismiss } = useInstall();
+  if (!mode) return null;
+  return (
+    <div className="fx-toast fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 flex items-center gap-3 rounded-2xl bg-aura-deep p-3 text-white shadow-xl md:inset-x-auto md:right-6 md:bottom-6 md:max-w-sm">
+      <img src="/aura-icon-192.png" alt="" className="h-11 w-11 shrink-0 rounded-xl" />
+      <div className="min-w-0 flex-1 text-sm">
+        <strong className="block">Get the AuraSend app</strong>
+        <span className="text-white/80">
+          {mode === "ios" ? (
+            <>
+              Tap <Share className="inline h-4 w-4 align-text-bottom" aria-label="Share" /> then <b>Add to Home Screen</b>.
+            </>
+          ) : (
+            "Full screen, on your home screen."
+          )}
+        </span>
+      </div>
+      {mode === "prompt" && (
+        <button type="button" onClick={() => void install()} className="shrink-0 rounded-full bg-gold px-4 py-2 text-sm font-extrabold text-ink">
+          Install
+        </button>
+      )}
+      <button type="button" onClick={dismiss} aria-label="Not now" className="shrink-0 rounded-full p-1 text-white/70 hover:text-white">
+        <X className="h-5 w-5" />
+      </button>
+    </div>
+  );
+}
+
+export function Layout({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  const tabs = useTabs();
+  const bare = pathname.startsWith("/track/");
+  return (
+    <div className="flex min-h-screen flex-col">
+      <header className="pt-safe sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-7xl items-center gap-5 px-3 sm:px-4">
+          <Logo />
+          <nav aria-label="Main" className="ml-4 hidden items-center gap-5 md:flex">
+            {tabs.map((t) => (
+              <Link key={t.label} href={t.href} aria-current={t.match(pathname) ? "page" : undefined} className={`text-sm font-semibold hover:text-ink ${t.match(pathname) ? "text-flash-dark" : "text-ink/80"}`}>
+                {t.label}
+              </Link>
+            ))}
+          </nav>
+          <div className="ml-auto">
+            <AccountButton />
+          </div>
+        </div>
+      </header>
+      <main className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-4 md:pb-6">{children}</main>
+      <footer className="mt-8 hidden border-t border-line bg-white md:block">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-6 text-sm text-muted">
+          <span>Parcel delivery by companies across Liberia.</span>
+          <div className="flex gap-5">
+            <Link href="/terms" className="hover:text-ink">Terms</Link>
+            <Link href="/privacy" className="hover:text-ink">Privacy</Link>
+            <a href={mainSite} className="hover:text-ink">Aura home</a>
+          </div>
+        </div>
+      </footer>
+      {!bare && <InstallBanner />}
+      <nav aria-label="Main" className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-black/5 bg-white/95 backdrop-blur-xl md:hidden">
+        <div className="mx-auto grid max-w-lg px-1 pt-1.5 pb-1" style={{ gridTemplateColumns: `repeat(${tabs.length}, 1fr)` }}>
+          {tabs.map(({ href, label, icon: Icon, match }) => {
+            const active = match(pathname);
+            return (
+              <Link key={label} href={href} aria-current={active ? "page" : undefined} className={`flex flex-col items-center gap-1 rounded-xl py-1 text-[11px] ${active ? "font-bold text-flash-dark" : "font-medium text-gray-500"}`}>
+                <span className={`flex h-8 w-14 items-center justify-center rounded-full ${active ? "bg-flash/12" : ""}`}>
+                  <Icon className="h-[22px] w-[22px]" strokeWidth={active ? 2.4 : 1.9} />
+                </span>
+                {label}
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+      <LoginDialog />
+      <Toaster />
+    </div>
+  );
+}

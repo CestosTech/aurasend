@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /deliveries
+Disallow: /company/
+Disallow: /ride
+Disallow: /admin
+Disallow: /track/
+Disallow: /join
+Disallow: /team
+Disallow: /profile
