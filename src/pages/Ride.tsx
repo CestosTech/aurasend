@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Navigation } from "lucide-react";
+import { Camera, Navigation } from "lucide-react";
 import { command, friendly, useRemote, type ApiError } from "../lib/api";
 import { usePushState } from "../lib/push";
 import type { Point } from "../lib/maps";
+import { uploadRiderPhoto } from "../lib/photo";
 import { ios, standalone } from "../lib/pwa";
 import { act, directions, enc, km, money, PARCELS, statusText, vehicleLabel, type Delivery, type Vehicle } from "../lib/send";
 import { useSeo } from "../lib/seo";
@@ -10,9 +11,9 @@ import { LiveMap, type Pin } from "../components/LiveMap";
 import { Busy, Button, Field, inputClass, Notice, Switch } from "../components/forms";
 import { PushSetting } from "../components/PushCard";
 import { confirmDialog, toast } from "../components/Toast";
-import { Empty, PinScreen, Reach, Section, SignInGate, Stops, useNow } from "../components/ui";
+import { Empty, Face, PinScreen, Reach, Section, SignInGate, Stops, useNow } from "../components/ui";
 
-type Courier = { company: { id: string; name: string; phone: string }; name: string; vehicle: Vehicle | null; ready: boolean; reason: string; presence: { online: boolean; location: Point | null } | null; job: Delivery | null; serverNow: number };
+type Courier = { company: { id: string; name: string; phone: string }; name: string; phone: string; photoUrl: string; profileDone: boolean; vehicle: Vehicle | null; ready: boolean; reason: string; presence: { online: boolean; location: Point | null } | null; job: Delivery | null; serverNow: number };
 
 export function RidePage() {
   useSeo({ title: "Ride", noindex: true });
@@ -85,10 +86,84 @@ function useSharing(on: boolean, vehicleType: string | undefined, after: () => v
   return { at, problem };
 }
 
+/** What customers see: a real photo, first and last name, and a phone number. */
+function ProfileForm({ data, onSaved, onClose }: { data: Courier; onSaved: () => void; onClose?: () => void }) {
+  const [form, setForm] = useState({ name: data.name, phone: data.phone });
+  const [photo, setPhoto] = useState<{ id: string; url: string } | null>(null);
+  const [busy, setBusy] = useState<"photo" | "save" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const src = photo?.url ?? data.photoUrl;
+  const work = async (what: "photo" | "save", fn: () => Promise<void>) => {
+    setBusy(what);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(friendly(e));
+    }
+    setBusy(null);
+  };
+  const save = () =>
+    work("save", async () => {
+      if (!src) throw new Error("Add a clear photo of your face.");
+      if (form.name.trim().split(/\s+/).filter((w) => w.length > 1).length < 2) throw new Error("Enter your first and last name.");
+      await command("/v1/delivery-courier/profile", { ...form, ...(photo ? { photoId: photo.id } : {}) });
+      toast("Your details are saved");
+      onSaved();
+      onClose?.();
+    });
+  return (
+    <form
+      className="mx-auto max-w-md space-y-4 rounded-2xl bg-white p-5 ring-1 ring-line"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <div>
+        <h1 className="text-2xl font-extrabold">{data.profileDone ? "Your details" : "Finish your rider profile"}</h1>
+        <p className="mt-1 text-sm text-muted">Customers see this when you take their delivery, so they know who is at the door.{data.profileDone ? "" : " You need it before you can go online."}</p>
+      </div>
+      <div className="flex items-center gap-4">
+        <Face src={src} name={form.name} className="h-24 w-24 text-2xl" />
+        <div>
+          <Button tone="secondary" disabled={!!busy} onClick={() => file.current?.click()}>
+            <Camera className="h-4 w-4" /> {busy === "photo" ? "Uploading…" : src ? "Change photo" : "Add photo"}
+          </Button>
+          <p className="mt-1.5 text-xs text-muted">Your face, in good light, without a helmet.</p>
+        </div>
+        <input
+          ref={file}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          aria-label="Your photo"
+          className="hidden"
+          onChange={(e) => {
+            const chosen = e.target.files?.[0];
+            e.target.value = "";
+            if (chosen) void work("photo", async () => setPhoto(await uploadRiderPhoto(chosen)));
+          }}
+        />
+      </div>
+      <Field label="First and last name">
+        <input autoComplete="name" maxLength={80} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputClass} />
+      </Field>
+      <Field label="Phone number" hint="Customers and your dispatcher call this number.">
+        <input type="tel" autoComplete="tel" maxLength={25} placeholder="0770 400 338" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={inputClass} />
+      </Field>
+      <Notice error={error} />
+      <Button type="submit" disabled={!!busy} className="w-full py-3">{busy === "save" ? "Saving…" : "Save"}</Button>
+      {onClose && <Button tone="ghost" className="w-full" onClick={onClose}>Cancel</Button>}
+    </form>
+  );
+}
+
 function Ride() {
   const { data, error, reload } = useRemote<Courier>("/v1/delivery-courier", 3000);
   const [wants, setWants] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
   const alerts = usePushState();
   const online = wants ?? data?.presence?.online ?? false;
   useEffect(() => {
@@ -108,6 +183,8 @@ function Ride() {
     );
 
   const { job, vehicle } = data;
+  // A parcel in hand always comes first.
+  if (!job && (editing || !data.profileDone)) return <ProfileForm data={data} onSaved={reload} onClose={data.profileDone ? () => setEditing(false) : undefined} />;
   const setOnline = async (on: boolean) => {
     setWants(on);
     if (on || !vehicle) return;
@@ -143,13 +220,15 @@ function Ride() {
     <div className="grid gap-4 lg:grid-cols-[minmax(0,27rem)_1fr] lg:items-start">
       <div className="space-y-4">
         {offered && card}
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
+        <div className="flex flex-wrap items-start gap-3">
+          <Face src={data.photoUrl} name={data.name} className="h-14 w-14" />
+          <div className="min-w-48 flex-1">
             <h1 className="text-2xl font-extrabold">{data.name}</h1>
             <p className="text-sm text-muted">
               {data.company.name}
               {vehicle ? `, ${vehicleLabel(vehicle.type)} ${vehicle.plate}` : ""}
             </p>
+            {!job && <button type="button" onClick={() => setEditing(true)} className="text-left text-sm font-semibold text-flash-dark underline">Edit your details</button>}
           </div>
           <PinScreen path="/ride" />
         </div>

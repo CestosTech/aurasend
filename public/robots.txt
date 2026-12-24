@@ -5,6 +5,7 @@ Disallow: /company/
 Disallow: /ride
 Disallow: /admin
 Disallow: /track/
+Disallow: /book/
 Disallow: /join
 Disallow: /team
 Disallow: /profile

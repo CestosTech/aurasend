@@ -12,7 +12,7 @@ import { LiveMap, type Pin } from "../components/LiveMap";
 import { Busy, Button, inputClass, Notice, Status } from "../components/forms";
 import { PushNudge } from "../components/PushCard";
 import { confirmDialog, toast } from "../components/Toast";
-import { Empty, LiveNote, Progress, Reach, Section, SignInGate, Stops, useNow } from "../components/ui";
+import { Empty, Face, LiveNote, Progress, Reach, Section, SignInGate, Stops, useNow } from "../components/ui";
 
 export function DeliveriesPage() {
   useSeo({ title: "Your deliveries", noindex: true });
@@ -54,16 +54,18 @@ function List() {
   );
 }
 
-export function DeliveryPage({ id }: { id: string }) {
+/** With `home` it sits inside a company's own site: guests may see it, and nothing leaves that page. */
+type Frame = { home?: string; onStatus?: (status: string) => void };
+export function DeliveryPage({ id, ...frame }: { id: string } & Frame) {
   useSeo({ title: "Your delivery", noindex: true });
   return (
-    <SignInGate reason="Sign in with the account that sent this parcel.">
-      <Detail id={id} />
+    <SignInGate reason="Sign in with the account that sent this parcel." guests={!!frame.home}>
+      <Detail id={id} {...frame} />
     </SignInGate>
   );
 }
 
-function Detail({ id }: { id: string }) {
+function Detail({ id, home, onStatus }: { id: string } & Frame) {
   const { data, error, reload } = useRemote<{ ride: Delivery }>(`/v1/rides/${enc(id)}`, 3000);
   const d = data?.ride;
   const live = !!d && !ENDED.includes(d.status);
@@ -73,11 +75,13 @@ function Detail({ id }: { id: string }) {
   const uid = useUser()?.uid;
   const mine = !d || d.riderId === uid;
   useEffect(() => {
-    if (uid && !mine) navigate("/ride", { replace: true });
-  }, [uid, mine]);
+    if (uid && !mine && !home) navigate("/ride", { replace: true });
+  }, [uid, mine, home]);
+  const status = d?.status;
+  useEffect(() => void (status && onStatus?.(status)), [status, onStatus]);
   const [busy, setBusy] = useState(false);
   const now = useNow(1000);
-  const nearby = useNearby(mine && d && SEARCHING.includes(d.status) ? { rideId: id } : null, 8000);
+  const nearby = useNearby(mine && d && !d.onlyCompanyId && SEARCHING.includes(d.status) ? { rideId: id } : null, 8000);
   if (!d) return error ? <Notice error={error} retry={reload} /> : <Busy />;
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -128,7 +132,7 @@ function Detail({ id }: { id: string }) {
             {SEARCHING.includes(d.status) && <LoaderCircle className="h-6 w-6 animate-spin text-flash" />}
             {statusText(d)}
           </h1>
-          {SEARCHING.includes(d.status) && <p className="mt-1 text-sm text-muted">We ask the best rider near the pickup first, then the next. You can close this page.</p>}
+          {SEARCHING.includes(d.status) && <p className="mt-1 text-sm text-muted">{!d.onlyCompanyId ? "We ask the best rider near the pickup first, then the next." : d.dispatch === "manual" ? "The delivery company is choosing a rider for you." : "We are asking the delivery company's nearest rider."} {home ? "Keep this page open to follow it." : "You can close this page."}</p>}
           {d.eta && !collected && d.eta.pickupSeconds ? <p className="mt-1">At the pickup in about {minutes(d.eta.pickupSeconds)}, delivered by about {clock(d.eta.arrivalAt)}.</p> : null}
           {d.eta && d.status === "in_progress" && <p className="mt-1">Arriving at about {clock(d.eta.arrivalAt)}.</p>}
           <Progress d={d} />
@@ -138,7 +142,7 @@ function Detail({ id }: { id: string }) {
           {d.status === "search_decision" && (
             <div className="mt-3 space-y-3">
               <p className="text-sm">
-                No rider was free. Keep looking for ten more minutes?{" "}
+                No rider was free. Keep looking{d.onlyCompanyId ? "" : " for ten more minutes"}?{" "}
                 {d.decisionExpiresAt && <span className="text-muted">This request ends in {Math.max(0, Math.round((d.decisionExpiresAt - now) / 1000))} s.</span>}
               </p>
               <div className="flex gap-2">
@@ -149,11 +153,12 @@ function Detail({ id }: { id: string }) {
           )}
         </section>
 
-        {live && <PushNudge />}
+        {live && !home && <PushNudge />}
 
         {d.driverProfile && live && (
           <Section title="Your rider">
             <div className="flex items-center gap-3">
+              <Face src={d.driverProfile.photoUrl} name={d.driverProfile.name} className="h-14 w-14" />
               <div className="min-w-0 flex-1">
                 <p className="font-bold">
                   {d.driverProfile.name}
@@ -222,12 +227,12 @@ function Detail({ id }: { id: string }) {
               tone="secondary"
               onClick={() => {
                 sendAgain.from = d;
-                navigate(sendPath);
+                navigate(home ?? sendPath);
               }}
             >
               <RotateCcw className="h-4 w-4" /> Send this again
             </Button>
-            <Link href={sendPath} className="block rounded-full bg-flash px-5 py-3 text-center font-bold text-white">
+            <Link href={home ?? sendPath} className="block rounded-full bg-flash px-5 py-3 text-center font-bold text-white">
               New delivery
             </Link>
           </div>

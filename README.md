@@ -12,16 +12,21 @@ It uses the same API and accounts as the Aura app and auralr.com.
 - **Track (`/track/:token`):** what the recipient sees. No account needed.
 
 **For riders (`/ride`)**
-- A rider joins with the link their company sends (`/join/:token`), then goes online.
+- A rider joins with the link their company sends (`/join/:token`), adds a photo, first and last name and phone, then goes online. Customers see these details.
 - New jobs ring and stay open for less than a minute. Each step has one button. The sender's PIN is needed to collect, and the recipient's code to finish.
 - The page must stay open while online: a browser cannot send a location from the background. It keeps the screen on where the phone allows it.
 
 **For delivery companies (`/company`)**
 - **Live map:** every rider, their status and the job they are on.
 - **Vehicles** and **Riders:** add, assign, pause, remove. A plate and a rider belong to one company at a time.
-- **Jobs:** move a job to another rider before pickup; after pickup, close it as returned or delivered with a reason.
-- **Report:** parcels, distance and money per rider for today, 7 or 30 days.
-- **Settings:** company details, and dispatchers invited by email (`/team`).
+- **Jobs:** the company's own orders waiting for a rider, which the team can send to a rider it chooses; move a job to another rider before pickup; after pickup, close it as returned or delivered with a reason.
+- **Report:** parcels, distance and money per rider for today, 7 or 30 days, with a spreadsheet export. Managers also see the cash each rider holds and settle it.
+- **Settings:** company details, how the company's own orders are handed out (automatic, or the team chooses), its booking form, and dispatchers invited by email (`/team`).
+
+**A company's booking form (`/book/:companyId`)**
+- Goes in the company's own website (iframe) or app (web view). Customers order and track there without signing in, at Aura's prices, and only that company's riders get the job. A guest can have three orders open at once.
+- `?ref=` carries the company's own order number to the job. The page posts `{ source: "aurasend", type: "order" | "status", id, ref, status }` to the page around it, and to `ReactNativeWebView`.
+- It is the only page other sites may frame (`vercel.json`).
 
 **For Aura (`/admin`)**
 - Approve, ask for changes, reject or suspend companies; every online rider and waiting parcel on one map. Needs an Aura admin account.

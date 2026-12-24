@@ -5,9 +5,9 @@ import { ENDED, km, money, statusText, vehicleLabel } from "../lib/send";
 import { useSeo } from "../lib/seo";
 import { LiveMap, type Pin } from "../components/LiveMap";
 import { Busy, Notice } from "../components/forms";
-import { LiveNote, Progress, Stops } from "../components/ui";
+import { Face, LiveNote, Progress, Stops } from "../components/ui";
 
-type Trip = { status: string; outcome?: string | null; driverName: string | null; companyName?: string; vehicleType: string; vehicle: { make: string; model: string; color: string; plate: string } | null; pickupAddress: string; destinationAddress: string; pickupCoords?: Point; destinationCoords?: Point; driverLocation: Point | null; priceMinor?: number | null; recipientName?: string };
+type Trip = { status: string; outcome?: string | null; driverName: string | null; driverPhotoUrl?: string; companyName?: string; vehicleType: string; vehicle: { make: string; model: string; color: string; plate: string } | null; pickupAddress: string; destinationAddress: string; pickupCoords?: Point; destinationCoords?: Point; driverLocation: Point | null; priceMinor?: number | null; recipientName?: string };
 
 /** What a recipient sees from the sender's link. No account needed. */
 export function TrackPage({ token }: { token: string }) {
@@ -53,11 +53,14 @@ export function TrackPage({ token }: { token: string }) {
           <Progress d={trip} />
           {trip.driverName && !ENDED.includes(trip.status) && <LiveNote live={!!trip.driverLocation} />}
           {trip.driverName && (
-            <p className="mt-3">
+            <div className="mt-3 flex items-center gap-3">
+              <Face src={trip.driverPhotoUrl} name={trip.driverName} className="h-14 w-14" />
+              <p>
               {trip.driverName}
               {trip.companyName ? ` from ${trip.companyName}` : ""}, {[trip.vehicle?.color, trip.vehicle?.make].filter(Boolean).join(" ") || vehicleLabel(trip.vehicleType)}
               {trip.vehicle?.plate && <strong className="ml-2 rounded bg-gray-100 px-2 py-0.5">{trip.vehicle.plate}</strong>}
-            </p>
+              </p>
+            </div>
           )}
         </div>
         {trip.priceMinor != null && !ENDED.includes(trip.status) && <p className="rounded-xl bg-gold/20 p-3 font-semibold">Pay the rider {money(trip.priceMinor)} when it arrives.</p>}

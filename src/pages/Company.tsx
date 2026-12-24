@@ -1,23 +1,24 @@
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
-import { Bike, ClipboardList, Map as MapIcon, MapPin, Plus, Share2 } from "lucide-react";
+import { Bike, ClipboardList, Download, Map as MapIcon, MapPin, Plus, Share2 } from "lucide-react";
 import { command, friendly, useRemote } from "../lib/api";
 import { HomePage } from "./Home";
 import { authConfigured, requireLogin, useAuthState } from "../lib/auth";
 import type { Point } from "../lib/maps";
 import { Link, navigate } from "../lib/router";
 import { ago, COLLECTED, day, enc, ENDED, km, money, newKey, riderStatus, statusText, statusTone, VEHICLES, vehicleLabel, whatsapp, type FleetRider, type Job, type Vehicle, type VehicleType } from "../lib/send";
-import { useSeo } from "../lib/seo";
+import { SITE_URL, useSeo } from "../lib/seo";
+import { downloadCsv } from "../lib/csv";
 import type { Mine } from "../components/Layout";
 import { LiveMap, type Pin } from "../components/LiveMap";
 import { Dialog, Dropdown } from "../components/Pickers";
-import { Busy, Button, Chips, Field, inputClass, Notice, Status } from "../components/forms";
+import { Busy, Button, Chips, Field, inputClass, Notice, Status, Switch } from "../components/forms";
 import { confirmDialog, toast } from "../components/Toast";
-import { Empty, PinScreen, Reach, Section, SignInGate, Stops } from "../components/ui";
+import { Empty, Face, PinScreen, Reach, Section, SignInGate, Stops } from "../components/ui";
 
 const PlacePicker = lazy(() => import("../components/PlacePicker"));
-type Company = { id: string; name: string; phone: string; address: string; area: string; description: string; coords: Point | null; status: string; active: boolean; canManage: boolean; isOwner: boolean };
+type Company = { id: string; name: string; phone: string; address: string; area: string; description: string; coords: Point | null; status: string; active: boolean; canManage: boolean; isOwner: boolean; dispatchMode?: "auto" | "manual"; booking?: boolean };
 type Invite = { id: string; name: string; phone: string; email: string; token: string; vehicleId: string | null; expiresAt: number };
-type Fleet = { company: Company; riders: FleetRider[]; vehicles: Vehicle[]; invites: Invite[]; at: number };
+type Fleet = { company: Company; waiting: number; riders: FleetRider[]; vehicles: Vehicle[]; invites: Invite[]; at: number };
 
 export function CompanyPage({ id, tab }: { id?: string; tab?: string }) {
   useSeo(id ? { title: "Fleet control panel", noindex: true } : { title: "For delivery companies", path: "/company", description: "Register your delivery company's vehicles and riders, watch your fleet live, and get delivery jobs across Liberia." });
@@ -194,7 +195,7 @@ function Panel({ id, tab }: { id: string; tab: string }) {
       reload();
     }
   };
-  const tabs = [["map", "Live map"], ["vehicles", "Vehicles"], ["riders", "Riders"], ["jobs", "Jobs"], ["report", "Report"], ...(company.canManage ? [["settings", "Settings"]] : [])] as [string, string][];
+  const tabs = [["map", "Live map"], ["vehicles", "Vehicles"], ["riders", "Riders"], ["jobs", data.waiting ? `Jobs (${data.waiting} waiting)` : "Jobs"], ["report", "Report"], ...(company.canManage ? [["settings", "Settings"]] : [])] as [string, string][];
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -216,15 +217,28 @@ function Panel({ id, tab }: { id: string; tab: string }) {
           <p className="text-sm">{company.status === "changes_requested" ? "Check your notifications, then update your details in Settings." : "Set up your vehicles and riders now. Jobs start once you are approved."}</p>
         </div>
       )}
+      {company.active && company.dispatchMode === "manual" && data.waiting > 0 && tab !== "jobs" && (
+        <Link href={`/company/${enc(id)}/jobs`} className="fx-rise block rounded-2xl bg-ink p-4 font-bold text-white">
+          {data.waiting === 1 ? "1 order needs a rider" : `${data.waiting} orders need a rider`}. <span className="underline">Choose now</span>
+        </Link>
+      )}
       {tab === "map" && <MapTab fleet={data} send={send} />}
       {tab === "vehicles" && <VehiclesTab fleet={data} base={base} send={send} reload={reload} />}
       {tab === "riders" && <RidersTab fleet={data} base={base} send={send} reload={reload} />}
-      {tab === "jobs" && <JobsTab base={base} send={send} />}
-      {tab === "report" && <ReportTab base={base} />}
+      {tab === "jobs" && <JobsTab fleet={data} base={base} send={send} />}
+      {tab === "report" && (
+        <div className="space-y-4">
+          {company.canManage && <Cash base={base} />}
+          <ReportTab base={base} />
+        </div>
+      )}
       {tab === "settings" && company.canManage && (
         <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
           <CompanyForm company={company} onDone={reload} />
-          <Team id={id} isOwner={company.isOwner} />
+          <div className="space-y-4">
+            <Orders company={company} base={base} onSaved={reload} />
+            <Team id={id} isOwner={company.isOwner} />
+          </div>
         </div>
       )}
     </div>
@@ -273,7 +287,8 @@ function MapTab({ fleet, send }: { fleet: Fleet; send: Send }) {
         {riders.map((r) => (
           <div key={r.uid} className={`rounded-2xl bg-white ring-1 ${selected === r.uid ? "ring-2 ring-flash" : "ring-line"}`}>
             <button type="button" aria-expanded={selected === r.uid} onClick={() => setSelected(selected === r.uid ? null : r.uid)} className="flex w-full items-center justify-between gap-3 p-3 text-left">
-              <span className="min-w-0">
+              <Face src={r.photoUrl} name={r.name} />
+              <span className="min-w-0 flex-1">
                 <span className="block truncate font-bold">{r.name}</span>
                 <span className="block text-xs text-muted">
                   {plate(r) ? `${vehicleLabel(plate(r)!.type)} ${plate(r)!.plate}` : "No vehicle"}
@@ -327,7 +342,7 @@ function JobView({ job, send }: { job: Job; send: Send }) {
               <Button tone="danger" onClick={() => setClosing("returned")}>Return to sender</Button>
             </div>
           ) : (
-            <Button tone="secondary" onClick={async () => (await confirmDialog("Give this job to another rider?", `${job.driverName} comes off it and the search starts again. It may go to another company.`, "Find another rider")) && send(path, { action: "release", expectedVersion: job.version }, "Looking for another rider")}>
+            <Button tone="secondary" onClick={async () => (await confirmDialog("Give this job to another rider?", `${job.driverName} comes off it and ${!job.own ? "the search starts again. It may go to another company" : job.dispatch === "manual" ? "you choose someone else" : "your other riders are asked"}.`, "Find another rider")) && send(path, { action: "release", expectedVersion: job.version }, "Looking for another rider")}>
               Find another rider
             </Button>
           )}
@@ -452,8 +467,10 @@ function RidersTab({ fleet, base, send, reload }: { fleet: Fleet; base: string; 
         <ul className="divide-y divide-line">
           {fleet.riders.map((r) => (
             <li key={r.uid} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+              <Face src={r.photoUrl} name={r.name} />
               <span className="min-w-36 flex-1">
                 <strong className="block">{r.name}</strong>
+                {!r.profileDone && <span className="block text-sm font-semibold text-deal">Must add a photo and full name first</span>}
                 <span className="text-sm text-muted">
                   {r.phone}
                   {r.ratingCount ? `, ${r.rating} stars` : ""}
@@ -501,7 +518,7 @@ function RidersTab({ fleet, base, send, reload }: { fleet: Fleet; base: string; 
 function PersonFields({ form, patch }: { form: { name: string; phone: string }; patch: (p: { name?: string; phone?: string }) => void }) {
   return (
     <>
-      <Field label="Rider's name">
+      <Field label="Rider's first and last name">
         <input maxLength={80} value={form.name} onChange={(e) => patch({ name: e.target.value })} className={inputClass} />
       </Field>
       <Field label="Rider's phone" hint="Customers see this once the rider takes their job.">
@@ -556,7 +573,49 @@ function RiderForm({ rider, send, onClose }: { rider: FleetRider; send: Send; on
   );
 }
 
-function JobsTab({ base, send }: { base: string; send: Send }) {
+/** An order of the company's own that no rider has accepted yet. */
+function WaitingOrder({ job, fleet, send }: { job: Job & { mine: boolean }; fleet: Fleet; send: Send }) {
+  const [uid, setUid] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [reason, setReason] = useState<string | null>(null);
+  const asked = fleet.riders.find((r) => r.uid === job.askedUid);
+  const free = fleet.riders.filter((r) => r.status === "available" && r.profileDone);
+  const type = (r: FleetRider) => vehicleLabel(fleet.vehicles.find((v) => v.id === r.vehicleId)?.type);
+  const act = async (body: object, done: string) => {
+    setBusy(true);
+    const ok = await send(`jobs/${enc(job.id)}`, { ...body, expectedVersion: job.version }, done);
+    setBusy(false);
+    return ok;
+  };
+  return (
+    <li className="space-y-3 py-3 text-sm">
+      <p className="flex justify-between gap-3">
+        <span className="font-semibold">{asked ? `Waiting for ${asked.name} to answer` : job.dispatch === "manual" ? "Choose a rider" : job.status === "search_decision" ? "None of your riders has taken it" : statusText(job)}</span>
+        <strong>{money(job.priceMinor)}</strong>
+      </p>
+      <p className="text-muted">
+        {[vehicleLabel(job.vehicleType), job.source === "booking" ? "from your booking page" : "", job.externalRef ? `your number ${job.externalRef}` : "", day(job.createdAt)].filter(Boolean).join(", ")}
+      </p>
+      <Stops from={`${job.customerName}, ${job.pickupAddress}`} to={`${job.recipientName ? `${job.recipientName}, ` : ""}${job.destinationAddress}`} />
+      <div className="flex flex-wrap items-center gap-2">
+        <Dropdown label="Rider" className="w-60" placeholder={free.length ? "Choose a free rider" : "No rider is free"} value={uid} disabled={!free.length} options={free.map((r) => ({ value: r.uid, label: `${r.name}, ${type(r)}` }))} onChange={setUid} />
+        <Button disabled={busy || !free.some((r) => r.uid === uid)} onClick={async () => (await act({ action: "assign", uid }, "The rider is alerted and has a minute to accept")) && setUid("")}>Send to rider</Button>
+        <Reach name={job.customerName} phone={job.customerPhone} text={`Hello ${job.customerName}, this is ${fleet.company.name} about your delivery.`} />
+        {job.mine && <Link href={`/deliveries/${enc(job.id)}`} className="font-semibold text-flash-dark underline">Open</Link>}
+        <button type="button" onClick={() => setReason("")} className="font-semibold text-deal underline">Cancel order</button>
+      </div>
+      {reason !== null && (
+        <Dialog title="Cancel this order" onClose={() => setReason(null)} footer={<Button tone="danger" className="w-full" disabled={busy || reason.trim().length < 5} onClick={async () => (await act({ action: "cancel", reason }, "Order cancelled")) && setReason(null)}>Cancel the order</Button>}>
+          <Field label="Why?" hint="The customer sees this.">
+            <textarea rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} className={inputClass} />
+          </Field>
+        </Dialog>
+      )}
+    </li>
+  );
+}
+
+function JobsTab({ fleet, base, send }: { fleet: Fleet; base: string; send: Send }) {
   const [before, setBefore] = useState<number[]>([]);
   const cursor = before.at(-1);
   const { data, error, reload } = useRemote<{ waiting: (Job & { mine: boolean })[]; jobs: Job[]; next: number | null }>(`${base}/jobs${cursor ? `?before=${cursor}` : ""}`, 10000);
@@ -568,14 +627,7 @@ function JobsTab({ base, send }: { base: string; send: Send }) {
         <Section title={`Your orders without a rider (${data.waiting.length})`}>
           <ul className="divide-y divide-line">
             {data.waiting.map((j) => (
-              <li key={j.id} className="space-y-2 py-3 text-sm">
-                <p className="flex justify-between gap-3">
-                  <span>{j.status === "search_decision" ? "None of your riders has taken it" : statusText(j)}</span>
-                  <strong>{money(j.priceMinor)}</strong>
-                </p>
-                <Stops from={j.pickupAddress} to={j.destinationAddress} />
-                {j.mine && <Link href={`/deliveries/${enc(j.id)}`} className="inline-block font-semibold text-flash-dark underline">Open or cancel</Link>}
-              </li>
+              <WaitingOrder key={j.id} job={j} fleet={fleet} send={async (...a) => { const ok = await send(...a); reload(); return ok; }} />
             ))}
           </ul>
         </Section>
@@ -614,7 +666,27 @@ function ReportTab({ base }: { base: string }) {
     </>
   );
   return (
-    <Section title="Deliveries and money" action={<Chips label="Period" value={days} options={[["1", "Today"], ["7", "7 days"], ["30", "30 days"]]} onChange={setDays} />}>
+    <Section
+      title="Deliveries and money"
+      action={
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Chips label="Period" value={days} options={[["1", "Today"], ["7", "7 days"], ["30", "30 days"]]} onChange={setDays} />
+          <Button
+            tone="secondary"
+            disabled={!data}
+            onClick={() =>
+              data &&
+              downloadCsv(`deliveries-last-${days}-days.csv`, [
+                ["Rider", "Delivered", "Returned", "Cancelled", "Distance km", "Total US$"],
+                ...[...data.riders, { ...data.totals, name: "All riders" }].map((r) => [r.name ?? "", r.delivered, r.returned, r.cancelled, Number((r.meters / 1000).toFixed(1)), Number((r.totalMinor / 100).toFixed(2))]),
+              ])
+            }
+          >
+            <Download className="h-4 w-4" /> Export
+          </Button>
+        </div>
+      }
+    >
       <p className="mb-3 text-sm text-muted">Customers pay riders directly. The total is what each rider collected for delivered parcels.</p>
       {data?.partial && <Notice error="Only the latest 2,000 jobs are counted. Choose a shorter period for exact totals." />}
       {!data ? (
@@ -706,6 +778,150 @@ function Team({ id, isOwner }: { id: string; isOwner: boolean }) {
           </li>
         ))}
       </ul>
+    </Section>
+  );
+}
+
+// ---- Money riders still hold ----
+
+type Owed = { uid: string; name: string; jobs: number; totalMinor: number; since: number };
+type Settled = { id: string; name: string; jobs: number; totalMinor: number; receivedMinor: number; createdAt: number };
+
+/** What each rider collected and has not handed in. */
+function Cash({ base }: { base: string }) {
+  const { data, error, reload } = useRemote<{ riders: Owed[]; history: Settled[]; partial: boolean }>(`${base}/cash`, 30000);
+  const [open, setOpen] = useState<Owed | null>(null);
+  if (!data) return error ? <Notice error={error} retry={reload} /> : <Busy />;
+  const short = (s: Settled) => s.totalMinor - s.receivedMinor;
+  return (
+    <Section title="Cash with riders" action={<strong className="text-lg">{money(data.riders.reduce((sum, r) => sum + r.totalMinor, 0))}</strong>}>
+      <p className="mb-2 text-sm text-muted">What each rider collected and has not handed in, for deliveries from the last 60 days.</p>
+      {data.partial && <Notice error="Only the latest 5,000 jobs are counted. Settle these first." />}
+      {!data.riders.length && <p className="py-3 text-sm">Nothing to collect.</p>}
+      <ul className="divide-y divide-line">
+        {data.riders.map((r) => (
+          <li key={r.uid} className="flex flex-wrap items-center gap-3 py-3">
+            <span className="min-w-36 flex-1">
+              <strong className="block">{r.name}</strong>
+              <span className="text-sm text-muted">{r.jobs} {r.jobs === 1 ? "delivery" : "deliveries"} since {day(r.since)}</span>
+            </span>
+            <strong>{money(r.totalMinor)}</strong>
+            <Button onClick={() => setOpen(r)}>Settle</Button>
+          </li>
+        ))}
+      </ul>
+      {!!data.history.length && (
+        <details className="mt-3 border-t border-line pt-3">
+          <summary className="cursor-pointer text-sm font-semibold">Past settlements</summary>
+          <ul className="mt-2 divide-y divide-line text-sm">
+            {data.history.map((s) => (
+              <li key={s.id} className="flex flex-wrap justify-between gap-2 py-2">
+                <span>{s.name}, {day(s.createdAt)}, {s.jobs} {s.jobs === 1 ? "delivery" : "deliveries"}</span>
+                <span>
+                  <strong>{money(s.receivedMinor)}</strong> of {money(s.totalMinor)}
+                  {short(s) !== 0 && <span className="ml-2 font-semibold text-deal">{money(Math.abs(short(s)))} {short(s) > 0 ? "short" : "over"}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {open && <SettleForm base={base} rider={open} onClose={() => (setOpen(null), reload())} />}
+    </Section>
+  );
+}
+
+function SettleForm({ base, rider, onClose }: { base: string; rider: Owed; onClose: () => void }) {
+  const [amount, setAmount] = useState((rider.totalMinor / 100).toFixed(2));
+  const [key] = useState(newKey);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const received = amount.trim() ? Math.round(Number(amount.replace(",", ".")) * 100) : NaN;
+  const ok = Number.isInteger(received) && received >= 0;
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await command(`${base}/settle`, { uid: rider.uid, totalMinor: rider.totalMinor, receivedMinor: received }, key);
+      toast(`${rider.name} is settled`);
+      onClose();
+    } catch (e) {
+      setError(friendly(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog title={`Settle with ${rider.name}`} onClose={onClose} footer={<Button className="w-full" disabled={!ok || busy} onClick={() => void save()}>{busy ? "Saving…" : `I received ${money(ok ? received : null)}`}</Button>}>
+      <div className="space-y-4">
+        <p>
+          {rider.name} collected <strong>{money(rider.totalMinor)}</strong> from {rider.jobs} {rider.jobs === 1 ? "delivery" : "deliveries"}.
+        </p>
+        <Field label="Amount you received, in US dollars" hint="If it is less, the difference is shown as short in past settlements.">
+          <input inputMode="decimal" maxLength={10} value={amount} onChange={(e) => setAmount(e.target.value)} className={inputClass} />
+        </Field>
+        <Notice error={error} />
+      </div>
+    </Dialog>
+  );
+}
+
+// ---- The company's own orders ----
+
+/** Who hands out the company's orders, and the form for its website or app. */
+function Orders({ company, base, onSaved }: { company: Company; base: string; onSaved: () => void }) {
+  const [saved, setSaved] = useState({ dispatchMode: company.dispatchMode ?? "auto", booking: company.booking ?? false });
+  const [busy, setBusy] = useState(false);
+  const save = async (change: Partial<typeof saved>) => {
+    const next = { ...saved, ...change };
+    setBusy(true);
+    try {
+      await command(`${base}/order-settings`, next);
+      setSaved(next);
+      toast("Saved");
+      onSaved();
+    } catch (e) {
+      toast(friendly(e));
+    }
+    setBusy(false);
+  };
+  const link = `${import.meta.env.DEV ? location.origin : SITE_URL}/book/${enc(company.id)}`;
+  const title = `Book a delivery with ${company.name}`.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const code = `<iframe src="${link}" title="${title}" allow="geolocation" style="width:100%;height:800px;border:0"></iframe>`;
+  const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => toast("Copied"), () => toast("Could not copy it"));
+  const modes = [
+    ["auto", "Automatic", "Your nearest free rider with the right vehicle is asked, then the next."],
+    ["manual", "We choose the rider", "Orders wait in Jobs, your team is alerted, and you send each one to a rider."],
+  ] as const;
+  return (
+    <Section title="Your own orders">
+      <p className="mb-3 text-sm text-muted">Orders you enter, and orders from your booking form. Only your riders get them. Jobs from the AuraSend site are always handed out automatically.</p>
+      <div role="radiogroup" aria-label="Who picks the rider" className="space-y-2">
+        {modes.map(([value, name, text]) => (
+          <button key={value} type="button" role="radio" aria-checked={saved.dispatchMode === value} disabled={busy} onClick={() => saved.dispatchMode !== value && void save({ dispatchMode: value })} className={`block w-full rounded-xl p-3 text-left ring-1 ${saved.dispatchMode === value ? "bg-flash/8 ring-2 ring-flash" : "ring-line hover:ring-ink"}`}>
+            <strong className="block text-sm">{name}</strong>
+            <span className="block text-xs text-muted">{text}</span>
+          </button>
+        ))}
+      </div>
+      <h3 className="mt-5 mb-2 font-bold">Booking form for your website or app</h3>
+      <Switch checked={saved.booking} disabled={busy} onChange={(booking) => void save({ booking })} label="Take orders through your booking form" hint="Customers order without signing in, at Aura's prices." />
+      {saved.booking && (
+        <div className="mt-3 space-y-3">
+          {!company.active && <Notice error="The form opens once Aura approves your company." />}
+          <Field label="Link" hint="Open it in your app's web view, or share it.">
+            <input readOnly value={link} onFocus={(e) => e.target.select()} className={inputClass} />
+          </Field>
+          <Field label="Code for your website">
+            <textarea readOnly rows={4} value={code} onFocus={(e) => e.target.select()} className={`${inputClass} font-mono text-xs`} />
+          </Field>
+          <div className="flex flex-wrap gap-2">
+            <Button tone="secondary" onClick={() => copy(link)}>Copy link</Button>
+            <Button tone="secondary" onClick={() => copy(code)}>Copy code</Button>
+            <a href={link} target="_blank" rel="noopener" className="px-3 py-2.5 text-sm font-semibold text-flash-dark underline">See the form</a>
+          </div>
+          <p className="text-xs text-muted">To match an order with your own system, add <code>?ref=YOUR-NUMBER</code> to the link. It shows on the job here.</p>
+        </div>
+      )}
     </Section>
   );
 }

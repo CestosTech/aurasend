@@ -4,6 +4,7 @@ import { usePageMotion } from "./lib/motion";
 import { Link, useLocation } from "./lib/router";
 import { companySite, sendPath } from "./lib/start";
 import { AdminPage } from "./pages/Admin";
+import { BookPage } from "./pages/Book";
 import { CompanyPage } from "./pages/Company";
 import { DeliveriesPage, DeliveryPage } from "./pages/Deliveries";
 import { HomePage } from "./pages/Home";
@@ -19,6 +20,7 @@ function Route() {
   if (!page) return companySite ? <CompanyPage key="home" /> : <HomePage />;
   if (page === "send") return <HomePage />;
   if (page === "deliveries") return id ? <DeliveryPage key={id} id={id} /> : <DeliveriesPage />;
+  if (page === "book" && id) return <BookPage key={id} id={id} rideId={extra} />;
   if (page === "track" && id) return <TrackPage key={id} token={id} />;
   if (page === "ride") return <RidePage />;
   if (page === "company") return <CompanyPage key={id ?? "all"} id={id} tab={extra} />;

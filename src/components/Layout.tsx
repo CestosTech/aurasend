@@ -125,6 +125,15 @@ export function Layout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const tabs = useTabs();
   const bare = pathname.startsWith("/track/");
+  // Shown inside a delivery company's own website or app.
+  if (pathname.startsWith("/book/"))
+    return (
+      <>
+        <main className="mx-auto w-full max-w-7xl px-3 py-3 sm:px-4">{children}</main>
+        <LoginDialog />
+        <Toaster />
+      </>
+    );
   return (
     <div className="flex min-h-screen flex-col">
       <header className="pt-safe sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">

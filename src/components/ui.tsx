@@ -54,6 +54,14 @@ export function SignInGate({ reason, children, guests = false }: { reason: strin
   return <>{children}</>;
 }
 
+/** A person's photo, or their initials until they add one. */
+export function Face({ src, name, className = "h-11 w-11" }: { src?: string; name: string; className?: string }) {
+  const [broken, setBroken] = useState("");
+  if (src && src !== broken) return <img src={src} alt={`Photo of ${name}`} loading="lazy" onError={() => setBroken(src)} className={`${className} shrink-0 rounded-full object-cover ring-1 ring-line`} />;
+  const initials = name.split(" ").filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+  return <span aria-hidden className={`${className} flex shrink-0 items-center justify-center rounded-full bg-page font-bold text-muted ring-1 ring-line`}>{initials}</span>;
+}
+
 /** Call and WhatsApp buttons for a person. */
 export function Reach({ name, phone, text = "Hello, about your AuraSend delivery." }: { name: string; phone?: string; text?: string }) {
   if (!phone) return null;

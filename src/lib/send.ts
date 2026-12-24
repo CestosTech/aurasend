@@ -50,6 +50,8 @@ export type Delivery = {
   companyId?: string | null;
   companyName?: string | null;
   concurrent?: boolean;
+  onlyCompanyId?: string;
+  dispatch?: "auto" | "manual";
   riderId: string;
   driverId?: string | null;
   driverName?: string | null;
@@ -64,8 +66,8 @@ export type Delivery = {
   serverNow?: number;
 };
 
-export type Job = Delivery & { customerName: string; customerPhone: string; priceMinor: number | null; plate: string };
-export type FleetRider = { uid: string; name: string; phone: string; paused: boolean; vehicleId: string | null; companyId: string; status: string; location: Point | null; lastSeenSeconds: number | null; stale: boolean; job: Job | null; rating?: number; ratingCount?: number; trips?: number };
+export type Job = Delivery & { customerName: string; customerPhone: string; priceMinor: number | null; plate: string; own?: boolean; source?: string; externalRef?: string; askedUid?: string | null };
+export type FleetRider = { uid: string; name: string; phone: string; photoUrl?: string; profileDone?: boolean; paused: boolean; vehicleId: string | null; companyId: string; status: string; location: Point | null; lastSeenSeconds: number | null; stale: boolean; job: Job | null; rating?: number; ratingCount?: number; trips?: number };
 export type Vehicle = { id: string; type: VehicleType; plate: string; make: string; model: string; color: string; label: string; status: "active" | "maintenance" | "retired"; assignedUid: string | null };
 
 /** A past delivery to fill the form with, set by "Send again" just before going home. */

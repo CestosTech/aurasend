@@ -46,10 +46,19 @@ function StopField({ name, prompt, stop, tone, onPick, onAddress }: { name: stri
   );
 }
 
-/** The customer's order form. With `company`, a dispatcher uses it to enter a
+export type Booking = { id: string; name: string; vehicleTypes: VehicleType[]; ref: string; home: string };
+
+/** The customer's order form. With `booking` it sits on a company's own booking
+ * page: guests can order, and only that company's riders get the job. With `company`, a dispatcher uses it to enter a
  * phone or walk-in order for their own riders. */
-export function HomePage({ company }: { company?: { id: string; name: string } }) {
-  useSeo(company ? { title: "New order", noindex: true } : { path: "/" });
+export function HomePage({ company, booking, onPlaced }: { company?: { id: string; name: string }; booking?: Booking; onPlaced?: (rideId: string) => void }) {
+  useSeo(company ? { title: "New order", noindex: true } : booking ? { title: `Book a delivery with ${booking.name}`, noindex: true } : { path: "/" });
+  // One company's order, so Aura's other riders don't matter.
+  const own = !!company || !!booking;
+  const [vehicles] = useState(() => {
+    const some = VEHICLES.filter((v) => booking?.vehicleTypes.includes(v.value));
+    return some.length ? some : VEHICLES;
+  });
   const user = useUser();
   const real = !!user && !user.isAnonymous;
   // The dispatcher is not the sender, so their own details stay out of the form.
@@ -61,7 +70,7 @@ export function HomePage({ company }: { company?: { id: string; name: string } }
   const [to, setTo] = useState<Stop | null>(past && { address: past.destinationAddress, coords: past.destinationCoords });
   const [picking, setPicking] = useState<"pickup" | "drop-off" | null>(null);
   const [size, setSize] = useState(past?.parcelSize || "small");
-  const [vehicle, setVehicle] = useState<VehicleType>(past?.vehicleType ?? "motorbike");
+  const [vehicle, setVehicle] = useState<VehicleType>(vehicles.find((v) => v.value === past?.vehicleType)?.value ?? vehicles[0].value);
   const [quotes, setQuotes] = useState<Partial<Record<VehicleType, Quote>> | null>(null);
   const [round, setRound] = useState(0);
   const [form, setForm] = useState({
@@ -96,8 +105,8 @@ export function HomePage({ company }: { company?: { id: string; name: string } }
         quotedFor.current = (await ensureAccount()).uid;
         const one = async (vehicleType: VehicleType) => [vehicleType, await getQuote(from, to, vehicleType, size)] as const;
         // The first call works out the route; the others reuse it.
-        const first = await one(VEHICLES[0].value);
-        const rest = await Promise.all(VEHICLES.slice(1).map((v) => one(v.value)));
+        const first = await one(vehicles[0].value);
+        const rest = await Promise.all(vehicles.slice(1).map((v) => one(v.value)));
         if (live) setQuotes(Object.fromEntries([first, ...rest]));
       } catch (e) {
         if (live) setQuoteError(friendly(e));
@@ -124,7 +133,7 @@ export function HomePage({ company }: { company?: { id: string; name: string } }
     if (!form.recipientName.trim() || !recipientPhone) return setError("Add the recipient's name and a phone number, for example 0770 400 338.");
     if (badPrice) return setError("Enter a price between US$0.50 and US$1,000.");
     setError(null);
-    if (!(await requireLogin("Sign in to request a rider. You'll follow the parcel from your account."))) return;
+    if (!booking && !(await requireLogin("Sign in to request a rider. You'll follow the parcel from your account."))) return;
     setBusy(true);
     let quoteId = quote.id;
     try {
@@ -149,13 +158,15 @@ export function HomePage({ company }: { company?: { id: string; name: string } }
       ...form, senderPhone, recipientPhone, quoteId, concurrent: true, requestType: "delivery", vehicleType: vehicle, parcelSize: size,
       pickupCoords: from.coords, pickupAddress: from.address.trim(), destinationCoords: to.coords, destinationAddress: to.address.trim(),
       ...(priceMinor === null ? {} : { priceMinor }),
+      ...(booking?.ref ? { externalRef: booking.ref } : {}),
     };
     // Pressing again after a lost connection must not send two riders.
     const text = JSON.stringify(body);
     if (request.current.body !== text) request.current = { body: text, key: newKey() };
     try {
-      const { ride } = await command<{ ride: Delivery }>(company ? `/v1/delivery-companies/${enc(company.id)}/orders` : "/v1/rides", body, request.current.key);
-      navigate(`/deliveries/${enc(ride.id)}`);
+      const { ride } = await command<{ ride: Delivery }>(company ? `/v1/delivery-companies/${enc(company.id)}/orders` : booking ? `/v1/delivery-companies/${enc(booking.id)}/book` : "/v1/rides", body, request.current.key);
+      if (onPlaced) onPlaced(ride.id);
+      else navigate(`/deliveries/${enc(ride.id)}`);
     } catch (e) {
       const code = (e as ApiError).code;
       if (code === "INVALID_QUOTE" || code === "QUOTE_EXPIRED") {
@@ -167,14 +178,14 @@ export function HomePage({ company }: { company?: { id: string; name: string } }
   };
 
   const food = form.parcelType === "food";
-  const riders = useNearby(!company && from ? { pickupCoords: from.coords, vehicleType: vehicle, requestType: "delivery" } : null, 15000);
+  const riders = useNearby(!own && from ? { pickupCoords: from.coords, vehicleType: vehicle, requestType: "delivery" } : null, 15000);
   const pins = useMemo<Pin[]>(() => [...riders, ...(from ? [{ id: "from", at: from.coords, kind: "pickup" as const, label: "Pickup" }] : []), ...(to ? [{ id: "to", at: to.coords, kind: "dropoff" as const, label: "Drop-off" }] : [])], [from?.coords, to?.coords, riders]);
 
   return (
     <>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,27rem)_1fr] lg:items-start">
         <div className="space-y-4">
-          {!company && <Moving signedIn={real} />}
+          {!company && <Moving signedIn={booking ? !!user : real} booking={booking} />}
           <section className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-line sm:p-5">
             {company && (
               <p className="text-sm">
@@ -194,7 +205,7 @@ export function HomePage({ company }: { company?: { id: string; name: string } }
                 );
               })}
             </div>
-            {food && !company && (
+            {food && !own && (
               <p className="fx-rise rounded-xl bg-gold/15 px-3 py-2.5 text-sm">
                 We collect food that is already ordered or cooked. Still choosing?{" "}
                 <a href={eatsSite} className="font-bold underline">
@@ -223,7 +234,7 @@ export function HomePage({ company }: { company?: { id: string; name: string } }
               {!quotes && !quoteError && <Busy text="Getting prices…" />}
               {quotes && (
                 <div role="radiogroup" aria-label="Vehicle" className="space-y-2">
-                  {VEHICLES.map((v) => {
+                  {vehicles.map((v) => {
                     const q = quotes[v.value]!;
                     const Icon = icons[v.value];
                     const on = v.value === vehicle;
@@ -232,7 +243,7 @@ export function HomePage({ company }: { company?: { id: string; name: string } }
                         <Icon className={`h-7 w-7 shrink-0 ${on ? "text-flash" : "text-muted"}`} strokeWidth={1.7} />
                         <span className="min-w-0 flex-1">
                           <span className="block font-bold">{v.label}</span>
-                          {!company && <span className="block text-xs text-muted">{q.pickupSeconds == null ? "No free rider nearby right now" : `Rider about ${minutes(q.pickupSeconds)} away`}</span>}
+                          {!own && <span className="block text-xs text-muted">{q.pickupSeconds == null ? "No free rider nearby right now" : `Rider about ${minutes(q.pickupSeconds)} away`}</span>}
                           <span className="block text-xs text-muted">{v.fits}</span>
                         </span>
                         <strong className="text-lg">{money(q.fareMinor)}</strong>
@@ -281,9 +292,10 @@ export function HomePage({ company }: { company?: { id: string; name: string } }
               )}
               <Notice error={error} />
               <Button type="submit" disabled={busy} className="w-full bg-flash py-3.5 text-base hover:bg-flash-dark">
-                {busy ? "Requesting…" : company ? `Send to our riders for ${money(badPrice ? null : priceMinor ?? quote.fareMinor)}` : `Accept ${money(quote.fareMinor)} and find a rider`}
+                {busy ? "Requesting…" : company ? `Send to our riders for ${money(badPrice ? null : priceMinor ?? quote.fareMinor)}` : booking ? `Order for ${money(quote.fareMinor)}` : `Accept ${money(quote.fareMinor)} and find a rider`}
               </Button>
-              {quote.arrivalAt && !company && <p className="text-center text-sm text-muted">Delivered by about {clock(quote.arrivalAt)}. Pay the rider directly.</p>}
+              {booking && <p className="text-center text-sm text-muted">Pay the rider directly.</p>}
+              {quote.arrivalAt && !own && <p className="text-center text-sm text-muted">Delivered by about {clock(quote.arrivalAt)}. Pay the rider directly.</p>}
             </form>
           )}
         </div>
@@ -307,14 +319,14 @@ export function HomePage({ company }: { company?: { id: string; name: string } }
 }
 
 /** Deliveries on the way right now, one tap from the live map. */
-function Moving({ signedIn }: { signedIn: boolean }) {
+function Moving({ signedIn, booking }: { signedIn: boolean; booking?: Booking }) {
   const { data } = useRemote<{ deliveries: Delivery[] }>(signedIn ? "/v1/deliveries" : null, 15000);
-  const moving = data?.deliveries.filter((d) => !ENDED.includes(d.status)) ?? [];
+  const moving = data?.deliveries.filter((d) => !ENDED.includes(d.status) && (!booking || d.onlyCompanyId === booking.id)) ?? [];
   if (!moving.length) return null;
   return (
     <section aria-label="On the way now" className="space-y-2">
       {moving.slice(0, 3).map((d) => (
-        <Link key={d.id} href={`/deliveries/${enc(d.id)}`} className="fx-rise flex items-center gap-3 rounded-2xl bg-ink p-4 text-white">
+        <Link key={d.id} href={`${booking?.home ?? "/deliveries"}/${enc(d.id)}`} className="fx-rise flex items-center gap-3 rounded-2xl bg-ink p-4 text-white">
           <span aria-hidden className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-aura" />
           <span className="min-w-0 flex-1">
             <span className="block font-bold">{statusText(d)}</span>
@@ -325,7 +337,7 @@ function Moving({ signedIn }: { signedIn: boolean }) {
           </span>
         </Link>
       ))}
-      {moving.length > 3 && (
+      {moving.length > 3 && !booking && (
         <Link href="/deliveries" className="block text-center text-sm font-semibold text-flash-dark">
           See all {moving.length} on the way
         </Link>
