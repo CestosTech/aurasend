@@ -7,6 +7,7 @@ import { ios, standalone } from "../lib/pwa";
 import { Link, navigate } from "../lib/router";
 import { act, clock, COLLECTED, day, enc, ENDED, minutes, money, PARCELS, SEARCHING, sendAgain, statusText, statusTone, vehicleLabel, whatsapp, type Delivery } from "../lib/send";
 import { useSeo } from "../lib/seo";
+import { sendPath } from "../lib/start";
 import { LiveMap, type Pin } from "../components/LiveMap";
 import { Busy, Button, inputClass, Notice, Status } from "../components/forms";
 import { PushNudge } from "../components/PushCard";
@@ -28,7 +29,7 @@ function List() {
   if (!data.deliveries.length)
     return (
       <Empty title="No deliveries yet">
-        <Link href="/" className="mt-3 inline-block rounded-full bg-flash px-5 py-2.5 font-bold text-white">
+        <Link href={sendPath} className="mt-3 inline-block rounded-full bg-flash px-5 py-2.5 font-bold text-white">
           Send a parcel
         </Link>
       </Empty>
@@ -221,12 +222,12 @@ function Detail({ id }: { id: string }) {
               tone="secondary"
               onClick={() => {
                 sendAgain.from = d;
-                navigate("/");
+                navigate(sendPath);
               }}
             >
               <RotateCcw className="h-4 w-4" /> Send this again
             </Button>
-            <Link href="/" className="block rounded-full bg-flash px-5 py-3 text-center font-bold text-white">
+            <Link href={sendPath} className="block rounded-full bg-flash px-5 py-3 text-center font-bold text-white">
               New delivery
             </Link>
           </div>

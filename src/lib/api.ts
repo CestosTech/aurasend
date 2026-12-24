@@ -119,9 +119,18 @@ export function useRemote<T = any>(path: string | null, poll = 0) {
     };
     void run();
     const timer = poll ? setInterval(() => document.visibilityState === "visible" && void run(), poll) : undefined;
+    // Live pages also refresh the moment someone comes back or a notification arrives.
+    const back = () => document.visibilityState === "visible" && void run();
+    const pushed = (e: MessageEvent) => e.data?.type === "AURA_PUSH" && void run();
+    if (poll) {
+      document.addEventListener("visibilitychange", back);
+      navigator.serviceWorker?.addEventListener("message", pushed);
+    }
     return () => {
       alive = false;
       if (timer) clearInterval(timer);
+      document.removeEventListener("visibilitychange", back);
+      navigator.serviceWorker?.removeEventListener("message", pushed);
     };
   }, [path, poll, uid, version]);
   return { data, error, loading, reload: () => setVersion((n) => n + 1), setData };

@@ -4,6 +4,7 @@ import { authConfigured, requireLogin, signOutUser, useAuthState } from "../lib/
 import { mainSite, useRemote } from "../lib/api";
 import { useInstall } from "../lib/pwa";
 import { Link, useLocation } from "../lib/router";
+import { companySite, sendPath } from "../lib/start";
 import { LoginDialog } from "./LoginDialog";
 import { Toaster } from "./Toast";
 
@@ -19,6 +20,7 @@ export function Logo() {
       <span className="text-xl font-extrabold tracking-tight">
         Aura<span className="text-flash">Send</span>
       </span>
+      {companySite && <span className="hidden rounded-full bg-page px-2.5 py-0.5 text-xs font-bold min-[360px]:inline">For companies</span>}
     </Link>
   );
 }
@@ -80,12 +82,13 @@ function useTabs() {
   const { user } = useAuthState();
   const mine = useRemote<Mine>(user && !user.isAnonymous ? "/v1/delivery-companies/mine" : null).data;
   const companies = mine?.companies.filter((c) => c.open) ?? [];
-  return [
-    { href: "/", label: "Send", icon: Send, match: (p: string) => p === "/" },
+  const ride = mine?.courier ? [{ href: "/ride", label: "Ride", icon: Bike, match: (p: string) => p.startsWith("/ride") }] : [];
+  const fleet = { href: companies.length === 1 ? `/company/${companies[0].id}` : companySite ? "/" : "/company", label: companies.length || !companySite ? "My fleet" : "Companies", icon: Building2, match: (p: string) => p.startsWith("/company") || (companySite && p === "/") };
+  const customer = [
+    { href: sendPath, label: "Send", icon: Send, match: (p: string) => p === sendPath || p === "/send" },
     { href: "/deliveries", label: "Deliveries", icon: Package, match: (p: string) => p.startsWith("/deliveries") },
-    ...(mine?.courier ? [{ href: "/ride", label: "Ride", icon: Bike, match: (p: string) => p.startsWith("/ride") }] : []),
-    ...(companies.length ? [{ href: companies.length === 1 ? `/company/${companies[0].id}` : "/company", label: "My fleet", icon: Building2, match: (p: string) => p.startsWith("/company") }] : []),
   ];
+  return companySite ? [fleet, ...ride, ...customer] : [...customer, ...ride, ...(companies.length ? [fleet] : [])];
 }
 
 function InstallBanner() {

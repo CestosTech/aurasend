@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Navigation } from "lucide-react";
-import { command, friendly, useRemote } from "../lib/api";
+import { command, friendly, useRemote, type ApiError } from "../lib/api";
+import { usePushState } from "../lib/push";
 import type { Point } from "../lib/maps";
 import { ios, standalone } from "../lib/pwa";
 import { act, directions, enc, km, money, PARCELS, statusText, vehicleLabel, type Delivery, type Vehicle } from "../lib/send";
@@ -9,7 +10,7 @@ import { LiveMap, type Pin } from "../components/LiveMap";
 import { Busy, Button, Field, inputClass, Notice, Switch } from "../components/forms";
 import { PushSetting } from "../components/PushCard";
 import { confirmDialog, toast } from "../components/Toast";
-import { Empty, Reach, Section, SignInGate, Stops, useNow } from "../components/ui";
+import { Empty, PinScreen, Reach, Section, SignInGate, Stops, useNow } from "../components/ui";
 
 type Courier = { company: { id: string; name: string; phone: string }; name: string; vehicle: Vehicle | null; ready: boolean; reason: string; presence: { online: boolean; location: Point | null } | null; job: Delivery | null; serverNow: number };
 
@@ -88,6 +89,7 @@ function Ride() {
   const { data, error, reload } = useRemote<Courier>("/v1/delivery-courier", 3000);
   const [wants, setWants] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  const alerts = usePushState();
   const online = wants ?? data?.presence?.online ?? false;
   useEffect(() => {
     // A finished tap counts for sound on iPhones; a press does not.
@@ -134,23 +136,36 @@ function Ride() {
     ...(job ? [{ id: "from", at: job.pickupCoords, kind: "pickup" as const, label: "Pickup" }, { id: "to", at: job.destinationCoords, kind: "dropoff" as const, label: "Drop-off" }] : []),
   ];
 
+  const card = job && <JobCard job={job} companyId={data.company.id} companyPhone={data.company.phone} busy={busy} run={run} serverNow={data.serverNow} />;
+  // A new offer goes above everything, so Accept is on screen at once.
+  const offered = job?.status === "driver_notified";
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,27rem)_1fr] lg:items-start">
       <div className="space-y-4">
-        <div>
-          <h1 className="text-2xl font-extrabold">{data.name}</h1>
-          <p className="text-sm text-muted">
-            {data.company.name}
-            {vehicle ? `, ${vehicleLabel(vehicle.type)} ${vehicle.plate}` : ""}
-          </p>
+        {offered && card}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-extrabold">{data.name}</h1>
+            <p className="text-sm text-muted">
+              {data.company.name}
+              {vehicle ? `, ${vehicleLabel(vehicle.type)} ${vehicle.plate}` : ""}
+            </p>
+          </div>
+          <PinScreen path="/ride" />
         </div>
+        {alerts !== "on" && (
+          <div className="space-y-2">
+            <p className="text-sm font-semibold">Without notifications you miss jobs when your phone is locked or you are in Maps.</p>
+            <PushSetting />
+          </div>
+        )}
         {!data.ready && !job && <Notice error={data.reason} />}
         {(!job || job.status === "driver_notified") && <Switch checked={online} disabled={!data.ready && !online} onChange={(v) => void setOnline(v)} label={online ? "You are online" : "You are offline"} hint={online ? "Keep this page open to get jobs." : "Go online to get jobs near you."} />}
         {online && <Notice error={problem} />}
-        {job ? <JobCard job={job} companyId={data.company.id} companyPhone={data.company.phone} busy={busy} run={run} serverNow={data.serverNow} /> : online && !problem && <Section title="Waiting for a job">New jobs show here and ring. They stay open for less than a minute.</Section>}
-        <PushSetting />
+        {offered ? null : job ? card : online && !problem && <Section title="Waiting for a job">New jobs show here and ring. You have about 40 seconds to accept.</Section>}
+        {alerts === "on" && <PushSetting />}
       </div>
-      <LiveMap label="Your map" pins={pins} line={job ? [job.pickupCoords, job.destinationCoords] : undefined} className="order-first h-56 rounded-2xl ring-1 ring-line lg:sticky lg:top-20 lg:order-none lg:h-[calc(100dvh-6.5rem)]" />
+      <LiveMap label="Your map" pins={pins} line={job ? [job.pickupCoords, job.destinationCoords] : undefined} className={`${offered ? "" : "order-first"} h-56 rounded-2xl ring-1 ring-line lg:sticky lg:top-20 lg:order-none lg:h-[calc(100dvh-6.5rem)]`} />
     </div>
   );
 }
@@ -195,11 +210,27 @@ function JobCard({ job, companyId, companyPhone, busy, run, serverNow }: { job: 
   const skew = useRef(serverNow - Date.now());
   skew.current = serverNow - Date.now() > skew.current ? serverNow - Date.now() : skew.current;
   useEffect(() => {
-    if (offered) ring();
+    if (!offered) return;
+    window.scrollTo({ top: 0 });
+    // Keeps ringing until the rider answers or the offer moves on.
+    ring();
+    const again = setInterval(ring, 4000);
+    return () => clearInterval(again);
   }, [offered, job.id]);
   useEffect(() => setCode(""), [job.status]);
 
-  const respond = (action: "accept" | "reject") => run(() => command(`/v1/rides/${enc(job.id)}/respond`, { action, expectedVersion: job.version }));
+  const respond = (action: "accept" | "reject") =>
+    run(async () => {
+      // Straight after unlocking, the phone may still be finding its position.
+      for (let left = 4; ; left--) {
+        try {
+          return await command(`/v1/rides/${enc(job.id)}/respond`, { action, expectedVersion: job.version });
+        } catch (e) {
+          if ((e as ApiError).code !== "STALE_DRIVER" || !left) throw e;
+          await new Promise((done) => setTimeout(done, 2500));
+        }
+      }
+    });
   const price = money(job.agreedPriceMinor ?? job.quotedFareMinor);
   const what = `${PARCELS.find((p) => p.value === job.parcelType)?.label ?? "Parcel"}, ${job.parcelSize}`;
   if (offered) {
@@ -220,7 +251,7 @@ function JobCard({ job, companyId, companyPhone, busy, run, serverNow }: { job: 
         <Stops from={job.pickupAddress} to={job.destinationAddress} />
         <div className="grid grid-cols-[1fr_2fr] gap-2">
           <Button tone="secondary" disabled={busy} onClick={() => void respond("reject")}>Skip</Button>
-          <Button className="py-3.5 text-base" disabled={busy} onClick={() => void respond("accept")}>Accept</Button>
+          <Button className="py-3.5 text-base" disabled={busy} onClick={() => void respond("accept")}>{busy ? "One moment…" : "Accept"}</Button>
         </div>
       </section>
     );

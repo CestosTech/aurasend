@@ -1,6 +1,7 @@
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
-import { MapPin, Plus, Share2 } from "lucide-react";
+import { Bike, ClipboardList, Map as MapIcon, MapPin, Plus, Share2 } from "lucide-react";
 import { command, friendly, useRemote } from "../lib/api";
+import { authConfigured, requireLogin, useAuthState } from "../lib/auth";
 import type { Point } from "../lib/maps";
 import { Link, navigate } from "../lib/router";
 import { ago, COLLECTED, day, enc, ENDED, km, money, newKey, riderStatus, statusText, statusTone, VEHICLES, vehicleLabel, whatsapp, type FleetRider, type Job, type Vehicle, type VehicleType } from "../lib/send";
@@ -10,7 +11,7 @@ import { LiveMap, type Pin } from "../components/LiveMap";
 import { Dialog, Dropdown } from "../components/Pickers";
 import { Busy, Button, Chips, Field, inputClass, Notice, Status } from "../components/forms";
 import { confirmDialog, toast } from "../components/Toast";
-import { Empty, Reach, Section, SignInGate, Stops } from "../components/ui";
+import { Empty, PinScreen, Reach, Section, SignInGate, Stops } from "../components/ui";
 
 const PlacePicker = lazy(() => import("../components/PlacePicker"));
 type Company = { id: string; name: string; phone: string; address: string; area: string; description: string; coords: Point | null; status: string; active: boolean; canManage: boolean; isOwner: boolean };
@@ -19,8 +20,50 @@ type Fleet = { company: Company; riders: FleetRider[]; vehicles: Vehicle[]; invi
 
 export function CompanyPage({ id, tab }: { id?: string; tab?: string }) {
   useSeo(id ? { title: "Fleet control panel", noindex: true } : { title: "For delivery companies", path: "/company", description: "Register your delivery company's vehicles and riders, watch your fleet live, and get delivery jobs across Liberia." });
+  const { user, ready } = useAuthState();
+  if (!id && authConfigured && ready && (!user || user.isAnonymous)) return <Welcome />;
   return (
     <SignInGate reason="Sign in to register your delivery company or open its control panel.">{id === "new" ? <CompanyForm onDone={(newId) => navigate(`/company/${enc(newId)}`, { replace: true })} /> : id ? <Panel id={id} tab={tab ?? "map"} /> : <Companies />}</SignInGate>
+  );
+}
+
+/** What a delivery company sees before signing in. */
+function Welcome() {
+  const points = [
+    { Icon: MapIcon, title: "Your whole fleet on one map", text: "See who is free, who is delivering and where every rider is." },
+    { Icon: Bike, title: "Jobs come to your riders", text: "The best rider near each pickup is alerted and accepts on their own phone." },
+    { Icon: ClipboardList, title: "Every job on record", text: "Move a job to another rider, and see deliveries and money per rider." },
+  ];
+  return (
+    <div className="mx-auto max-w-4xl space-y-6 py-4">
+      <div className="space-y-4 rounded-3xl bg-aura-deep p-6 text-white sm:p-10">
+        <h1 className="max-w-xl text-3xl font-extrabold tracking-tight sm:text-4xl">Run your delivery company from one screen</h1>
+        <p className="max-w-xl text-white/80">Register your vehicles, invite your riders by link, and get delivery jobs from across Liberia.</p>
+        <div className="flex flex-wrap gap-3">
+          <button type="button" onClick={() => void requireLogin("Sign in to register your company.")} className="rounded-full bg-gold px-6 py-3 font-extrabold text-ink">
+            Register your company
+          </button>
+          <button type="button" onClick={() => void requireLogin()} className="rounded-full px-6 py-3 font-bold ring-1 ring-white/40 hover:ring-white">
+            Sign in
+          </button>
+        </div>
+      </div>
+      <ul className="grid gap-3 sm:grid-cols-3">
+        {points.map(({ Icon, title, text }) => (
+          <li key={title} className="rounded-2xl bg-white p-5 ring-1 ring-line">
+            <Icon className="mb-3 h-7 w-7 text-flash" strokeWidth={1.8} />
+            <strong className="block">{title}</strong>
+            <span className="text-sm text-muted">{text}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-center text-sm text-muted">
+        Riding for a company?{" "}
+        <Link href="/ride" className="font-semibold text-flash-dark underline">
+          Open the rider screen
+        </Link>
+      </p>
+    </div>
   );
 }
 
@@ -153,7 +196,10 @@ function Panel({ id, tab }: { id: string; tab: string }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-extrabold">{company.name}</h1>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-extrabold">{company.name}</h1>
+          <PinScreen path={`/company/${id}`} />
+        </div>
         <Chips label="Control panel" value={tab} options={tabs} onChange={(t) => navigate(`/company/${enc(id)}${t === "map" ? "" : `/${t}`}`, { replace: true })} />
       </div>
       {error && <Notice error={`Showing the last update. ${error}`} />}

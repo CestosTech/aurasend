@@ -6,7 +6,7 @@ import { LiveMap, type Pin } from "../components/LiveMap";
 import { Dialog } from "../components/Pickers";
 import { Busy, Button, Field, inputClass, Notice, Status } from "../components/forms";
 import { toast } from "../components/Toast";
-import { Reach, Section, SignInGate, Stops } from "../components/ui";
+import { PinScreen, Reach, Section, SignInGate, Stops } from "../components/ui";
 
 type Row = { id: string; name: string; phone: string; address: string; description: string; status: string; active: boolean; createdAt: string; reviewVersion: number; vehicles: number; riders: number; online: number; delivering: number };
 type Overview = { companies: Row[]; riders: FleetRider[]; waiting: Job[] };
@@ -38,7 +38,10 @@ function All() {
   const rows = [...data.companies].sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending") || a.name.localeCompare(b.name));
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-extrabold">All delivery companies</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-extrabold">All delivery companies</h1>
+        <PinScreen path="/admin" />
+      </div>
       <LiveMap label="Every rider online" pins={pins} className="h-80 rounded-2xl ring-1 ring-line lg:h-[26rem]" />
       <div className="grid gap-4 lg:grid-cols-[1fr_22rem] lg:items-start">
         <Section title={`Companies (${rows.length})`}>

@@ -1,8 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, MessageCircle, Package, Phone } from "lucide-react";
+import { Check, MessageCircle, Package, Phone, Pin, PinOff } from "lucide-react";
 import { authConfigured, requireLogin, useAuthState } from "../lib/auth";
 import { ago, whatsapp, type Delivery } from "../lib/send";
+import { usePinned } from "../lib/start";
 import { Busy, Button } from "./forms";
+import { toast } from "./Toast";
 
 export function useNow(intervalMs = 1000) {
   const [now, setNow] = useState(Date.now());
@@ -114,5 +116,24 @@ export function LiveNote({ seconds, live }: { seconds?: number | null; live: boo
       <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${live ? "animate-pulse bg-aura" : "bg-gray-400"}`} />
       {live ? `Live on the map${seconds != null ? `, updated ${seconds < 60 ? "just now" : ago(seconds)}` : ""}` : "Waiting for the rider's location. It comes back when their phone reconnects."}
     </p>
+  );
+}
+
+/** Makes AuraSend open on this screen from now on, on this device. */
+export function PinScreen({ path }: { path: string }) {
+  const { on, toggle } = usePinned(path);
+  const Icon = on ? PinOff : Pin;
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={() => {
+        toggle();
+        toast(on ? "Unpinned. AuraSend opens on its home page again." : "Pinned. AuraSend opens here from now on.");
+      }}
+      className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold ${on ? "bg-flash/8 text-flash-dark" : "bg-white ring-1 ring-line hover:ring-ink"}`}
+    >
+      <Icon className="h-4 w-4" /> {on ? "Unpin" : "Always open here"}
+    </button>
   );
 }
