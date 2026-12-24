@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Navigation } from "lucide-react";
 import { command, friendly, useRemote } from "../lib/api";
 import type { Point } from "../lib/maps";
+import { ios, standalone } from "../lib/pwa";
 import { act, directions, enc, km, money, PARCELS, statusText, vehicleLabel, type Delivery, type Vehicle } from "../lib/send";
 import { useSeo } from "../lib/seo";
 import { LiveMap, type Pin } from "../components/LiveMap";
@@ -52,7 +53,7 @@ function useSharing(on: boolean, vehicleType: string | undefined, after: () => v
         sending = false;
       }
     };
-    const refused = (e: GeolocationPositionError) => setProblem(e.code === 1 ? "Allow location for this site in your browser settings, then go online again." : "Waiting for a GPS signal…");
+    const refused = (e: GeolocationPositionError) => setProblem(e.code === 1 ? (ios() ? `Allow location in iPhone Settings, Privacy & Security, Location Services, ${standalone() ? "AuraSend or Safari Websites" : "Safari Websites"}, then go online again.` : "Allow location for this site in your browser settings, then go online again.") : "Waiting for a GPS signal…");
     const found = (p: GeolocationPosition) => {
       const first = !last;
       last = p;
@@ -60,11 +61,18 @@ function useSharing(on: boolean, vehicleType: string | undefined, after: () => v
     };
     const watch = navigator.geolocation.watchPosition(found, refused, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
     // A parked phone may stop reporting, so ask for a new fix each time too.
-    const timer = setInterval(() => navigator.geolocation.getCurrentPosition((p) => ((last = p), void send()), refused, { enableHighAccuracy: true, maximumAge: 0, timeout: 9000 }), 10000);
+    const locate = () => navigator.geolocation.getCurrentPosition((p) => ((last = p), void send()), refused, { enableHighAccuracy: true, maximumAge: 0, timeout: 9000 });
+    const timer = setInterval(locate, 10000);
     // Riders stay findable only while the page is awake, so keep the screen on.
     let lock: { release: () => Promise<void> } | null = null;
-    const stayAwake = () => document.visibilityState === "visible" && void (navigator as any).wakeLock?.request("screen").then((l: any) => (lock = l)).catch(() => {});
-    stayAwake();
+    const lockScreen = () => void (navigator as any).wakeLock?.request("screen").then((l: any) => (lock = l)).catch(() => {});
+    lockScreen();
+    // Phones pause the page while a rider is in Maps or on a call: catch up at once on return.
+    const stayAwake = () => {
+      if (document.visibilityState !== "visible") return;
+      lockScreen();
+      locate();
+    };
     document.addEventListener("visibilitychange", stayAwake);
     return () => {
       navigator.geolocation.clearWatch(watch);
@@ -81,6 +89,11 @@ function Ride() {
   const [wants, setWants] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const online = wants ?? data?.presence?.online ?? false;
+  useEffect(() => {
+    // A finished tap counts for sound on iPhones; a press does not.
+    for (const type of ["touchend", "click"]) window.addEventListener(type, unlockSound);
+    return () => ["touchend", "click"].forEach((type) => window.removeEventListener(type, unlockSound));
+  }, []);
   const { at, problem } = useSharing(online && !!data?.vehicle, data?.vehicle?.type, reload);
   if (!data)
     return error ? (
@@ -142,21 +155,34 @@ function Ride() {
   );
 }
 
+// Phones stay silent unless the sound was started by a tap, and iPhones stop
+// it again after a call or a locked screen. Every tap on this page readies it.
+let audio: AudioContext | null = null;
+function unlockSound() {
+  try {
+    audio ??= new AudioContext();
+    if (audio.state !== "running") void audio.resume().catch(() => {});
+  } catch {
+    /* no sound here; the job still shows */
+  }
+}
+
 function ring() {
   navigator.vibrate?.([300, 150, 300]);
+  unlockSound();
+  if (!audio) return;
   try {
-    const audio = new AudioContext();
+    const out = audio;
     [0, 0.35, 0.7].forEach((t) => {
-      const o = audio.createOscillator();
-      const g = audio.createGain();
+      const o = out.createOscillator();
+      const g = out.createGain();
       o.frequency.value = 880;
-      g.gain.setValueAtTime(0.25, audio.currentTime + t);
-      g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + t + 0.3);
-      o.connect(g).connect(audio.destination);
-      o.start(audio.currentTime + t);
-      o.stop(audio.currentTime + t + 0.3);
+      g.gain.setValueAtTime(0.25, out.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.001, out.currentTime + t + 0.3);
+      o.connect(g).connect(out.destination);
+      o.start(out.currentTime + t);
+      o.stop(out.currentTime + t + 0.3);
     });
-    setTimeout(() => void audio.close(), 1500);
   } catch {
     /* the browser wants a tap first */
   }

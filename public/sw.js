@@ -2,7 +2,7 @@
 // opening without a connection, and shows push notifications (order alerts,
 // Aura Points). The API and sign-in are never cached, so prices, stock,
 // orders and messages are always live.
-const VERSION = "aura-send-v3";
+const VERSION = "aura-send-v4";
 const PUSH_CACHE = "aura-send-push";
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
@@ -62,7 +62,8 @@ self.addEventListener("fetch", (event) => {
         (hit) =>
           hit ||
           fetch(req).then((res) => {
-            if (res.ok) {
+            // Never keep a page that was sent in place of a missing file.
+            if (res.ok && !(res.headers.get("content-type") || "").includes("text/html")) {
               const copy = res.clone();
               void caches.open(ASSETS).then((c) => c.put(req, copy));
             }
@@ -111,17 +112,21 @@ function targetFor(data) {
 self.addEventListener("push", (event) => {
   event.waitUntil(
     (async () => {
+      // Every push must show something: iPhones cancel a site's permission
+      // after a few that don't. When it isn't for the person signed in here,
+      // the notice gives nothing away.
+      const plain = () => self.registration.showNotification("AuraSend", { body: "Open AuraSend to see what's new.", icon: "/aura-icon-192.png", tag: "aura-send", data: { url: "/" } });
       let payload;
       try {
         payload = event.data.json();
       } catch {
-        return;
+        return plain();
       }
       const data = payload.data || {};
       // Only for the account that turned notifications on in this browser.
       const record = await (await caches.open(PUSH_CACHE)).match("/push-account");
       const uid = record ? await record.text() : "";
-      if (!uid || (data.recipientUid && data.recipientUid !== uid)) return;
+      if (!uid || (data.recipientUid && data.recipientUid !== uid)) return plain();
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       windows.forEach((client) => client.postMessage({ type: "AURA_PUSH", data }));
       const isOrder = payload.notification?.title === "New delivery request";
@@ -148,8 +153,12 @@ self.addEventListener("notificationclick", (event) => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       const open = windows.find((c) => new URL(c.url).origin === location.origin);
       if (open) {
-        await open.focus();
-        return open.navigate(path);
+        try {
+          await open.focus();
+          if (await open.navigate(path)) return;
+        } catch {
+          /* a suspended iPhone app can refuse: open it afresh below */
+        }
       }
       return self.clients.openWindow(path);
     })(),

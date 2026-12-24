@@ -99,7 +99,7 @@ function InstallBanner() {
         <span className="text-white/80">
           {mode === "ios" ? (
             <>
-              Tap <Share className="inline h-4 w-4 align-text-bottom" aria-label="Share" /> then <b>Add to Home Screen</b>.
+              Tap <Share className="inline h-4 w-4 align-text-bottom" aria-label="Share" /> then <b>Add to Home Screen</b>. You'll get notifications there.
             </>
           ) : (
             "Full screen, on your home screen."

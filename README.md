@@ -64,7 +64,8 @@ Do these in order. The site shows errors if it goes live before the backend.
 3. **Website.** Import this repository in Vercel (framework: Vite) and add every variable in `.env.example`. A build with a missing setting stops with a message saying which one.
 4. **Address.** Add send.auralr.com to the Vercel project. The API already accepts every `https://*.auralr.com` site.
 5. **Sign-in and maps.** Add send.auralr.com to Firebase Authentication's authorized domains and to the browser Maps key's allowed websites.
-6. **Try it for real** with one company and one rider on a phone: approve the company at `/admin`, go online at `/ride`, and send a parcel. Check GPS, notifications and Google sign-in, which the sandbox cannot test.
+   For iPhones, also set `VITE_FIREBASE_MESSAGING_SENDER_ID` and `VITE_FIREBASE_VAPID_KEY` (without them there are no notifications), and add `https://send.auralr.com/__/auth/handler` to the Google OAuth client's redirect URIs, then set `VITE_AUTH_ON_OWN_DOMAIN=true`. Safari limits sign-in through another site's address.
+6. **Try it for real** with one company and one rider on a phone: approve the company at `/admin`, go online at `/ride`, and send a parcel. Check GPS, notifications and Google sign-in, which the sandbox cannot test. On an iPhone (iOS 16.4 or later): open the site in Safari, Share, Add to Home Screen, open it from there, sign in, turn notifications on, lock the phone and move a parcel along.
 
 ## Checks
 

@@ -7,7 +7,26 @@ export function registerServiceWorker() {
   window.addEventListener("load", () => {
     void navigator.serviceWorker.register("/sw.js").catch(() => {});
   });
+  // An installed iPhone app can stay open for days: look for a new version on return.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void navigator.serviceWorker.getRegistration().then((r) => r?.update()).catch(() => {});
+  });
 }
+
+// After a release, an app that was left open asks for files that are gone.
+// Loading the page again gets the new ones; once a minute at most, so a real
+// fault can't reload forever.
+if (typeof window !== "undefined")
+  window.addEventListener("vite:preloadError", (e) => {
+    try {
+      if (Date.now() - Number(sessionStorage.getItem("aura_send_reloaded") || 0) < 60000) return;
+      sessionStorage.setItem("aura_send_reloaded", String(Date.now()));
+    } catch {
+      return;
+    }
+    e.preventDefault();
+    location.reload();
+  });
 
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 let deferred: InstallEvent | null = null;
@@ -28,7 +47,7 @@ export const standalone = () =>
   typeof window !== "undefined" &&
   (window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true);
 
-const ios = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+export const ios = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 const DISMISSED = "aura_send_install_dismissed";
 

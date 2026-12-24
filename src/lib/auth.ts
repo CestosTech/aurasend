@@ -179,7 +179,12 @@ export async function renameUser(name: string) {
   listeners.forEach((l) => l(auth.currentUser));
 }
 
+/** Work that needs the account one last time, such as stopping its notifications. */
+export const beforeSignOut = new Set<() => Promise<unknown>>();
+
 export async function signOutUser() {
+  // Never hold someone in an account because the network is slow.
+  await Promise.race([Promise.allSettled([...beforeSignOut].map((run) => run())), new Promise((done) => setTimeout(done, 4000))]);
   if (sandbox) return void setSandbox(null);
   const auth = await getAuthClient();
   const { signOut } = await import("firebase/auth");

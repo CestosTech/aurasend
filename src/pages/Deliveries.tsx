@@ -3,11 +3,13 @@ import { Copy, LoaderCircle, MessageCircle, RotateCcw, Star } from "lucide-react
 import { command, friendly, useRemote } from "../lib/api";
 import { useUser } from "../lib/auth";
 import { useNearby } from "../lib/nearby";
+import { ios, standalone } from "../lib/pwa";
 import { Link, navigate } from "../lib/router";
 import { act, clock, COLLECTED, day, enc, ENDED, minutes, money, PARCELS, SEARCHING, sendAgain, statusText, statusTone, vehicleLabel, whatsapp, type Delivery } from "../lib/send";
 import { useSeo } from "../lib/seo";
 import { LiveMap, type Pin } from "../components/LiveMap";
 import { Busy, Button, inputClass, Notice, Status } from "../components/forms";
+import { PushNudge } from "../components/PushCard";
 import { confirmDialog, toast } from "../components/Toast";
 import { Empty, LiveNote, Progress, Reach, Section, SignInGate, Stops, useNow } from "../components/ui";
 
@@ -92,7 +94,9 @@ function Detail({ id }: { id: string }) {
   const byCompany = !!d.companyId;
   const share = () => {
     // Opened during the tap: phones block a tab opened after a network wait.
-    const tab = window.open("", "_blank");
+    // The installed iPhone app would show that tab as an empty sheet, and it
+    // opens WhatsApp from a plain link anyway.
+    const tab = ios() && standalone() ? null : window.open("", "_blank");
     return run(async () => {
       const { token } = await command<{ token: string }>(`/v1/rides/${enc(id)}/share`, {}).catch((e) => {
         tab?.close();
@@ -143,6 +147,8 @@ function Detail({ id }: { id: string }) {
             </div>
           )}
         </section>
+
+        {live && <PushNudge />}
 
         {d.driverProfile && live && (
           <Section title="Your rider">
