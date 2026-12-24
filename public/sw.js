@@ -2,7 +2,7 @@
 // opening without a connection, and shows push notifications (order alerts,
 // Aura Points). The API and sign-in are never cached, so prices, stock,
 // orders and messages are always live.
-const VERSION = "aura-send-v4";
+const VERSION = "aura-send-v5";
 const PUSH_CACHE = "aura-send-push";
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
