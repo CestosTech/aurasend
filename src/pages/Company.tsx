@@ -1,6 +1,7 @@
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import { Bike, ClipboardList, Map as MapIcon, MapPin, Plus, Share2 } from "lucide-react";
 import { command, friendly, useRemote } from "../lib/api";
+import { HomePage } from "./Home";
 import { authConfigured, requireLogin, useAuthState } from "../lib/auth";
 import type { Point } from "../lib/maps";
 import { Link, navigate } from "../lib/router";
@@ -84,7 +85,7 @@ function Companies() {
           <>
             <span>
               <strong className="block text-lg">{c.name}</strong>
-              <span className="text-sm text-muted">{c.role === "owner" ? "Owner" : "Dispatcher"}</span>
+              <span className="text-sm text-muted">{c.role === "owner" ? "Owner" : roleName(c.role)}</span>
             </span>
             <Status status={c.status}>{c.status === "approved" ? "Approved" : c.status === "pending" ? "Waiting for approval" : c.status.replace("_", " ")}</Status>
           </>
@@ -180,6 +181,7 @@ function Panel({ id, tab }: { id: string; tab: string }) {
   const { data, error, reload } = useRemote<Fleet>(`${base}/fleet`, 10000);
   if (!data) return error ? <Notice error={error} retry={reload} /> : <Busy />;
   const { company } = data;
+  if (tab === "new" && company.active) return <HomePage company={company} />;
   const send = async (path: string, body: object, done?: string) => {
     try {
       await command(`${base}/${path}`, body);
@@ -200,6 +202,11 @@ function Panel({ id, tab }: { id: string; tab: string }) {
           <h1 className="text-2xl font-extrabold">{company.name}</h1>
           <PinScreen path={`/company/${id}`} />
         </div>
+        {company.active && (
+          <Link href={`/company/${enc(id)}/new`} className="inline-flex items-center gap-1.5 rounded-full bg-flash px-4 py-2 text-sm font-bold text-white hover:bg-flash-dark">
+            <Plus className="h-4 w-4" /> New order
+          </Link>
+        )}
         <Chips label="Control panel" value={tab} options={tabs} onChange={(t) => navigate(`/company/${enc(id)}${t === "map" ? "" : `/${t}`}`, { replace: true })} />
       </div>
       {error && <Notice error={`Showing the last update. ${error}`} />}
@@ -552,11 +559,27 @@ function RiderForm({ rider, send, onClose }: { rider: FleetRider; send: Send; on
 function JobsTab({ base, send }: { base: string; send: Send }) {
   const [before, setBefore] = useState<number[]>([]);
   const cursor = before.at(-1);
-  const { data, error, reload } = useRemote<{ jobs: Job[]; next: number | null }>(`${base}/jobs${cursor ? `?before=${cursor}` : ""}`, 10000);
+  const { data, error, reload } = useRemote<{ waiting: (Job & { mine: boolean })[]; jobs: Job[]; next: number | null }>(`${base}/jobs${cursor ? `?before=${cursor}` : ""}`, 10000);
   if (!data) return error ? <Notice error={error} retry={reload} /> : <Busy />;
-  if (!data.jobs.length) return <Empty title="No jobs yet">Deliveries your riders accept show here.</Empty>;
+  if (!data.jobs.length && !data.waiting.length) return <Empty title="No jobs yet">Deliveries your riders accept show here, and so do orders you enter yourself.</Empty>;
   return (
     <div className="space-y-3">
+      {!!data.waiting.length && (
+        <Section title={`Your orders without a rider (${data.waiting.length})`}>
+          <ul className="divide-y divide-line">
+            {data.waiting.map((j) => (
+              <li key={j.id} className="space-y-2 py-3 text-sm">
+                <p className="flex justify-between gap-3">
+                  <span>{j.status === "search_decision" ? "None of your riders has taken it" : statusText(j)}</span>
+                  <strong>{money(j.priceMinor)}</strong>
+                </p>
+                <Stops from={j.pickupAddress} to={j.destinationAddress} />
+                {j.mine && <Link href={`/deliveries/${enc(j.id)}`} className="inline-block font-semibold text-flash-dark underline">Open or cancel</Link>}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {data.jobs.map((j) => (
           <article key={j.id} className="rounded-2xl bg-white p-4 ring-1 ring-line">

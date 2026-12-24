@@ -46,11 +46,14 @@ function StopField({ name, prompt, stop, tone, onPick, onAddress }: { name: stri
   );
 }
 
-export function HomePage() {
-  useSeo({ path: "/" });
+/** The customer's order form. With `company`, a dispatcher uses it to enter a
+ * phone or walk-in order for their own riders. */
+export function HomePage({ company }: { company?: { id: string; name: string } }) {
+  useSeo(company ? { title: "New order", noindex: true } : { path: "/" });
   const user = useUser();
   const real = !!user && !user.isAnonymous;
-  const contact = useContact(real).data?.details;
+  // The dispatcher is not the sender, so their own details stay out of the form.
+  const contact = useContact(real && !company).data?.details;
   // "Send again" fills in a past delivery; the person checks it before accepting a price.
   const [past] = useState(() => sendAgain.from);
   useEffect(() => void (sendAgain.from = null), []);
@@ -72,6 +75,10 @@ export function HomePage() {
   const request = useRef({ body: "", key: "" });
   const patch = (p: Partial<typeof form>) => setForm((f) => ({ ...f, ...p }));
   const quote = quotes?.[vehicle];
+  // A company may charge its own price; empty means Aura's.
+  const [price, setPrice] = useState("");
+  const priceMinor = company && price.trim() ? Math.round(Number(price.replace(",", ".")) * 100) : null;
+  const badPrice = priceMinor !== null && !(priceMinor >= 50 && priceMinor <= 100000);
 
   // The saved profile fills in the sender, without replacing what was typed.
   useEffect(() => {
@@ -115,6 +122,7 @@ export function HomePage() {
     if (!from.address.trim() || !to.address.trim()) return setError("Describe both places: a street or landmark the rider can find.");
     if (!form.senderName.trim() || !senderPhone) return setError("Add the sender's name and a phone number, for example 0770 400 338.");
     if (!form.recipientName.trim() || !recipientPhone) return setError("Add the recipient's name and a phone number, for example 0770 400 338.");
+    if (badPrice) return setError("Enter a price between US$0.50 and US$1,000.");
     setError(null);
     if (!(await requireLogin("Sign in to request a rider. You'll follow the parcel from your account."))) return;
     setBusy(true);
@@ -140,12 +148,13 @@ export function HomePage() {
     const body = {
       ...form, senderPhone, recipientPhone, quoteId, concurrent: true, requestType: "delivery", vehicleType: vehicle, parcelSize: size,
       pickupCoords: from.coords, pickupAddress: from.address.trim(), destinationCoords: to.coords, destinationAddress: to.address.trim(),
+      ...(priceMinor === null ? {} : { priceMinor }),
     };
     // Pressing again after a lost connection must not send two riders.
     const text = JSON.stringify(body);
     if (request.current.body !== text) request.current = { body: text, key: newKey() };
     try {
-      const { ride } = await command<{ ride: Delivery }>("/v1/rides", body, request.current.key);
+      const { ride } = await command<{ ride: Delivery }>(company ? `/v1/delivery-companies/${enc(company.id)}/orders` : "/v1/rides", body, request.current.key);
       navigate(`/deliveries/${enc(ride.id)}`);
     } catch (e) {
       const code = (e as ApiError).code;
@@ -158,16 +167,21 @@ export function HomePage() {
   };
 
   const food = form.parcelType === "food";
-  const riders = useNearby(from && { pickupCoords: from.coords, vehicleType: vehicle, requestType: "delivery" }, 15000);
+  const riders = useNearby(!company && from ? { pickupCoords: from.coords, vehicleType: vehicle, requestType: "delivery" } : null, 15000);
   const pins = useMemo<Pin[]>(() => [...riders, ...(from ? [{ id: "from", at: from.coords, kind: "pickup" as const, label: "Pickup" }] : []), ...(to ? [{ id: "to", at: to.coords, kind: "dropoff" as const, label: "Drop-off" }] : [])], [from?.coords, to?.coords, riders]);
 
   return (
     <>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,27rem)_1fr] lg:items-start">
         <div className="space-y-4">
-          <Moving signedIn={real} />
+          {!company && <Moving signedIn={real} />}
           <section className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-line sm:p-5">
-            <h1 className="text-2xl font-extrabold tracking-tight">What are you sending?</h1>
+            {company && (
+              <p className="text-sm">
+                <Link href={`/company/${enc(company.id)}/jobs`} className="font-semibold text-flash-dark underline">{company.name}</Link>, new order for your own riders
+              </p>
+            )}
+            <h1 className="text-2xl font-extrabold tracking-tight">{company ? "What is being sent?" : "What are you sending?"}</h1>
             <div role="radiogroup" aria-label="What are you sending?" className="grid grid-cols-5 gap-1.5">
               {PARCELS.map((p) => {
                 const Icon = kinds[p.value];
@@ -180,7 +194,7 @@ export function HomePage() {
                 );
               })}
             </div>
-            {food && (
+            {food && !company && (
               <p className="fx-rise rounded-xl bg-gold/15 px-3 py-2.5 text-sm">
                 We collect food that is already ordered or cooked. Still choosing?{" "}
                 <a href={eatsSite} className="font-bold underline">
@@ -204,7 +218,7 @@ export function HomePage() {
           {from && to && (
             <section className="fx-rise space-y-2 rounded-2xl bg-white p-4 ring-1 ring-line sm:p-5">
               <h2 className="text-lg font-extrabold">Choose a vehicle</h2>
-              {quote && <p className="text-sm text-muted">{km(quote.distanceMeters)} trip. The price you accept is the price you pay.</p>}
+              {quote && <p className="text-sm text-muted">{km(quote.distanceMeters)} trip. {company ? "These are Aura's prices. You can set your own below." : "The price you accept is the price you pay."}</p>}
               <Notice error={quoteError} retry={() => setRound((n) => n + 1)} />
               {!quotes && !quoteError && <Busy text="Getting prices…" />}
               {quotes && (
@@ -218,7 +232,7 @@ export function HomePage() {
                         <Icon className={`h-7 w-7 shrink-0 ${on ? "text-flash" : "text-muted"}`} strokeWidth={1.7} />
                         <span className="min-w-0 flex-1">
                           <span className="block font-bold">{v.label}</span>
-                          <span className="block text-xs text-muted">{q.pickupSeconds == null ? "No free rider nearby right now" : `Rider about ${minutes(q.pickupSeconds)} away`}</span>
+                          {!company && <span className="block text-xs text-muted">{q.pickupSeconds == null ? "No free rider nearby right now" : `Rider about ${minutes(q.pickupSeconds)} away`}</span>}
                           <span className="block text-xs text-muted">{v.fits}</span>
                         </span>
                         <strong className="text-lg">{money(q.fareMinor)}</strong>
@@ -260,11 +274,16 @@ export function HomePage() {
                 <p className="mb-1.5 text-sm font-semibold">Who pays the rider?</p>
                 <Chips label="Who pays the rider?" value={form.payer} options={[["sender", "Sender, at pickup"], ["recipient", "Recipient, at drop-off"]]} onChange={(payer) => patch({ payer })} />
               </div>
+              {company && (
+                <Field label="Your price in US dollars (optional)" hint={`Leave empty to charge ${money(quote.fareMinor)}, Aura's price.`}>
+                  <input inputMode="decimal" maxLength={8} placeholder={(quote.fareMinor / 100).toFixed(2)} value={price} onChange={(e) => setPrice(e.target.value)} className={inputClass} />
+                </Field>
+              )}
               <Notice error={error} />
               <Button type="submit" disabled={busy} className="w-full bg-flash py-3.5 text-base hover:bg-flash-dark">
-                {busy ? "Requesting…" : `Accept ${money(quote.fareMinor)} and find a rider`}
+                {busy ? "Requesting…" : company ? `Send to our riders for ${money(badPrice ? null : priceMinor ?? quote.fareMinor)}` : `Accept ${money(quote.fareMinor)} and find a rider`}
               </Button>
-              {quote.arrivalAt && <p className="text-center text-sm text-muted">Delivered by about {clock(quote.arrivalAt)}. Pay the rider directly.</p>}
+              {quote.arrivalAt && !company && <p className="text-center text-sm text-muted">Delivered by about {clock(quote.arrivalAt)}. Pay the rider directly.</p>}
             </form>
           )}
         </div>
