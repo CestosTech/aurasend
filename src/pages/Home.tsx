@@ -213,7 +213,7 @@ export function HomePage({ company, booking, onPlaced }: { company?: { id: strin
                 </a>
               </p>
             )}
-            <StopField name="pickup" prompt={food ? "Choose the restaurant or kitchen" : "Choose pickup"} stop={from} tone="text-aura-dark" onPick={() => setPicking("pickup")} onAddress={(address) => setFrom((s) => s && { ...s, address })} />
+            <StopField name="pickup" prompt={food ? "Choose the restaurant or kitchen" : "Choose pickup"} stop={from} tone="text-ok" onPick={() => setPicking("pickup")} onAddress={(address) => setFrom((s) => s && { ...s, address })} />
             {from && to && (
               <button type="button" onClick={() => (setFrom(to), setTo(from))} className="mx-auto flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold text-flash-dark hover:bg-flash/8">
                 <ArrowUpDown className="h-4 w-4" /> Swap
@@ -327,7 +327,7 @@ function Moving({ signedIn, booking }: { signedIn: boolean; booking?: Booking })
     <section aria-label="On the way now" className="space-y-2">
       {moving.slice(0, 3).map((d) => (
         <Link key={d.id} href={`${booking?.home ?? "/deliveries"}/${enc(d.id)}`} className="fx-rise flex items-center gap-3 rounded-2xl bg-ink p-4 text-white">
-          <span aria-hidden className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-aura" />
+          <span aria-hidden className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-ok" />
           <span className="min-w-0 flex-1">
             <span className="block font-bold">{statusText(d)}</span>
             <span className="block truncate text-sm text-white/75">For {d.recipientName || d.destinationAddress}</span>

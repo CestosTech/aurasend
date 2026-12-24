@@ -2,7 +2,7 @@
 // opening without a connection, and shows push notifications (order alerts,
 // Aura Points). The API and sign-in are never cached, so prices, stock,
 // orders and messages are always live.
-const VERSION = "aura-send-v5";
+const VERSION = "aura-send-v6";
 const PUSH_CACHE = "aura-send-push";
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
@@ -102,7 +102,8 @@ self.addEventListener("fetch", (event) => {
 // Where a tap on a notification should go.
 function targetFor(data) {
   const id = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(v);
-  if (id(data.companyId)) return `/company/${data.companyId}${data.companyTab === "jobs" ? "/jobs" : ""}`;
+  if (id(data.companyId)) return `/company/${data.companyId}${["jobs", "logs"].includes(data.companyTab) ? `/${data.companyTab}` : ""}`;
+  if (id(data.courierLog)) return "/ride";
   if (data.adminSection) return "/admin";
   // Opens the delivery for its sender; the page sends a rider on to /ride.
   if (id(data.rideId)) return `/deliveries/${data.rideId}`;

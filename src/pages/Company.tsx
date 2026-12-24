@@ -11,15 +11,16 @@ import { SITE_URL, useSeo } from "../lib/seo";
 import { downloadCsv } from "../lib/csv";
 import type { Mine } from "../components/Layout";
 import { LiveMap, type Pin } from "../components/LiveMap";
-import { Dialog, Dropdown } from "../components/Pickers";
+import { DateTimeField, Dialog, Dropdown } from "../components/Pickers";
+import { CostsTab, LogsTab, RateSetting, VehiclePages } from "./CompanyLogs";
 import { Busy, Button, Chips, Field, inputClass, Notice, Status, Switch } from "../components/forms";
 import { confirmDialog, toast } from "../components/Toast";
 import { Empty, Face, PinScreen, Reach, Section, SignInGate, Stops } from "../components/ui";
 
 const PlacePicker = lazy(() => import("../components/PlacePicker"));
-type Company = { id: string; name: string; phone: string; address: string; area: string; description: string; coords: Point | null; status: string; active: boolean; canManage: boolean; isOwner: boolean; dispatchMode?: "auto" | "manual"; booking?: boolean };
+type Company = { id: string; name: string; phone: string; address: string; area: string; description: string; coords: Point | null; status: string; active: boolean; canManage: boolean; isOwner: boolean; dispatchMode?: "auto" | "manual"; booking?: boolean; lrdPerUsd?: number | null };
 type Invite = { id: string; name: string; phone: string; email: string; token: string; vehicleId: string | null; expiresAt: number };
-type Fleet = { company: Company; waiting: number; riders: FleetRider[]; vehicles: Vehicle[]; invites: Invite[]; at: number };
+type Fleet = { company: Company; waiting: number; logsWaiting: number; riders: FleetRider[]; vehicles: Vehicle[]; invites: Invite[]; at: number };
 
 export function CompanyPage({ id, tab }: { id?: string; tab?: string }) {
   useSeo(id ? { title: "Fleet control panel", noindex: true } : { title: "For delivery companies", path: "/company", description: "Register your delivery company's vehicles and riders, watch your fleet live, and get delivery jobs across Liberia." });
@@ -43,7 +44,7 @@ function Welcome() {
         <h1 className="max-w-xl text-3xl font-extrabold tracking-tight sm:text-4xl">Run your delivery company from one screen</h1>
         <p className="max-w-xl text-white/80">Register your vehicles, invite your riders by link, and get delivery jobs from across Liberia.</p>
         <div className="flex flex-wrap gap-3">
-          <button type="button" onClick={() => void requireLogin("Sign in to register your company.")} className="rounded-full bg-gold px-6 py-3 font-extrabold text-ink">
+          <button type="button" onClick={() => void requireLogin("Sign in to register your company.")} className="rounded-full bg-white px-6 py-3 font-extrabold text-flash-dark">
             Register your company
           </button>
           <button type="button" onClick={() => void requireLogin()} className="rounded-full px-6 py-3 font-bold ring-1 ring-white/40 hover:ring-white">
@@ -181,7 +182,7 @@ function CompanyForm({ company, onDone }: { company?: Company; onDone: (id: stri
 function Panel({ id, tab }: { id: string; tab: string }) {
   const base = `/v1/delivery-companies/${enc(id)}`;
   const { data, error, reload } = useRemote<Fleet>(`${base}/fleet`, 10000);
-  useEffect(() => void (data && setWaiting(id, data.waiting)), [id, data]);
+  useEffect(() => void (data && setWaiting(id, data.waiting, data.logsWaiting ?? 0)), [id, data]);
   if (!data) return error ? <Notice error={error} retry={reload} /> : <Busy />;
   const { company } = data;
   if (tab === "new" && company.active) return <HomePage company={company} />;
@@ -223,6 +224,9 @@ function Panel({ id, tab }: { id: string; tab: string }) {
         </Link>
       )}
       {tab === "map" && <MapTab fleet={data} send={send} />}
+      {["vehicles", "logs", "costs"].includes(tab) && <VehiclePages id={id} tab={tab} waiting={data.logsWaiting ?? 0} canManage={company.canManage} />}
+      {tab === "logs" && <LogsTab base={base} canManage={company.canManage} vehicles={data.vehicles} rate={company.lrdPerUsd ?? null} changed={reload} />}
+      {tab === "costs" && company.canManage && <CostsTab base={base} />}
       {tab === "vehicles" && <VehiclesTab fleet={data} base={base} send={send} reload={reload} />}
       {tab === "riders" && <RidersTab fleet={data} base={base} send={send} reload={reload} />}
       {tab === "jobs" && <JobsTab fleet={data} base={base} send={send} />}
@@ -237,6 +241,7 @@ function Panel({ id, tab }: { id: string; tab: string }) {
           <CompanyForm company={company} onDone={reload} />
           <div className="space-y-4">
             <Orders company={company} base={base} onSaved={reload} />
+            <RateSetting base={base} rate={company.lrdPerUsd ?? null} onSaved={reload} />
             <Team id={id} isOwner={company.isOwner} />
           </div>
         </div>
@@ -390,6 +395,8 @@ function VehiclesTab({ fleet, base, send, reload }: { fleet: Fleet; base: string
               <span className="min-w-36 flex-1">
                 <strong className="block">{v.plate}</strong>
                 <span className="text-sm text-muted">{[vehicleLabel(v.type), v.color, v.make, v.model].filter(Boolean).join(", ")}</span>
+                {v.odometerKm != null && <span className="block text-sm text-muted">{v.odometerKm.toLocaleString()} km</span>}
+                {v.reminders?.map((r) => <span key={r.kind} className={`block text-sm font-semibold ${r.overdue ? "text-deal" : "text-amber-800"}`}>{r.text}</span>)}
               </span>
               <span className="min-w-28 flex-1 text-sm">{rider?.name ?? <span className="text-muted">No rider</span>}</span>
               <Status status={v.status === "active" ? "active" : v.status === "maintenance" ? "pending" : "draft"}>{{ active: "On the road", maintenance: "In repair", retired: "Retired" }[v.status]}</Status>
@@ -405,6 +412,7 @@ function VehiclesTab({ fleet, base, send, reload }: { fleet: Fleet; base: string
 
 function VehicleForm({ vehicle, base, onClose, onSaved, send }: { vehicle: Partial<Vehicle>; base: string; onClose: () => void; onSaved: () => void; send: Send }) {
   const [form, setForm] = useState({ type: "motorbike" as VehicleType, plate: "", make: "", model: "", color: "", status: "active" as Vehicle["status"], ...vehicle });
+  const [care, setCare] = useState({ km: String(vehicle.serviceEveryKm ?? ""), days: String(vehicle.serviceEveryDays ?? ""), odometer: String(vehicle.odometerKm ?? "") });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [key] = useState(newKey);
@@ -413,7 +421,13 @@ function VehicleForm({ vehicle, base, onClose, onSaved, send }: { vehicle: Parti
     setBusy(true);
     setError(null);
     try {
-      await command(`${base}/vehicles`, form, key);
+      const whole = (text: string) => {
+        const digits = text.replace(/[\s,]/g, "");
+        if (!/^\d*$/.test(digits)) throw new Error("Use whole numbers for the odometer and service.");
+        return digits ? Number(digits) : null;
+      };
+      const odometer = whole(care.odometer);
+      await command(`${base}/vehicles`, { ...form, serviceEveryKm: whole(care.km), serviceEveryDays: whole(care.days), ...(odometer !== null && odometer !== vehicle.odometerKm ? { correctOdometerKm: odometer } : {}) }, key);
       onSaved();
       onClose();
     } catch (e) {
@@ -436,6 +450,21 @@ function VehicleForm({ vehicle, base, onClose, onSaved, send }: { vehicle: Parti
           ))}
         </div>
         {vehicle.id && <Chips label="Status" value={form.status} options={[["active", "On the road"], ["maintenance", "In repair"], ["retired", "Retired"]]} onChange={(status) => patch({ status })} />}
+        <details open={!!vehicle.reminders?.length} className="rounded-xl p-3 ring-1 ring-line">
+          <summary className="cursor-pointer text-sm font-semibold">Service, insurance and registration</summary>
+          <div className="mt-3 space-y-3">
+            <Field label="Odometer now, in km" hint="Riders update this when they log fuel. Correct it here if a reading was wrong.">
+              <input inputMode="numeric" maxLength={9} value={care.odometer} onChange={(e) => setCare({ ...care, odometer: e.target.value })} className={inputClass} />
+            </Field>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Service every (km)"><input inputMode="numeric" maxLength={7} value={care.km} onChange={(e) => setCare({ ...care, km: e.target.value })} className={inputClass} /></Field>
+              <Field label="or every (days)"><input inputMode="numeric" maxLength={4} value={care.days} onChange={(e) => setCare({ ...care, days: e.target.value })} className={inputClass} /></Field>
+            </div>
+            <Expiry label="Insurance ends" value={form.insuranceUntil} onChange={(insuranceUntil) => patch({ insuranceUntil })} />
+            <Expiry label="Registration ends" value={form.registrationUntil} onChange={(registrationUntil) => patch({ registrationUntil })} />
+            <p className="text-xs text-muted">Reminders show under Vehicles before each one is due.</p>
+          </div>
+        </details>
         <Notice error={error} />
         {vehicle.id && !vehicle.assignedUid && (
           <button type="button" className="text-sm font-semibold text-deal underline" onClick={async () => (await confirmDialog("Remove this vehicle?", "Past deliveries keep its plate number.", "Remove")) && (await send("remove-vehicle", { vehicleId: vehicle.id }, "Vehicle removed")) && onClose()}>
@@ -444,6 +473,18 @@ function VehicleForm({ vehicle, base, onClose, onSaved, send }: { vehicle: Parti
         )}
       </div>
     </Dialog>
+  );
+}
+
+/** A date that may not be set. Kept as 2027-01-31, without a time zone. */
+function Expiry({ label, value, onChange }: { label: string; value?: string | null; onChange: (v: string | null) => void }) {
+  const text = (at: number) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  if (!value) return <Button tone="secondary" onClick={() => onChange(text(Date.now() + 365 * 86400000))}><Plus className="h-4 w-4" /> {label}</Button>;
+  return (
+    <div className="flex items-center gap-3">
+      <div className="min-w-0 flex-1"><DateTimeField label={label} withTime={false} value={new Date(`${value}T12:00:00`).getTime()} onChange={(at) => onChange(text(at))} /></div>
+      <button type="button" onClick={() => onChange(null)} className="text-sm font-semibold text-deal underline">Remove</button>
+    </div>
   );
 }
 
@@ -784,18 +825,19 @@ function Team({ id, isOwner }: { id: string; isOwner: boolean }) {
 
 // ---- Money riders still hold ----
 
-type Owed = { uid: string; name: string; jobs: number; totalMinor: number; since: number };
-type Settled = { id: string; name: string; jobs: number; totalMinor: number; receivedMinor: number; createdAt: number };
+type Owed = { uid: string; name: string; jobs: number; totalMinor: number; expensesMinor?: number; since: number };
+const due = (r: Pick<Owed, "totalMinor" | "expensesMinor">) => r.totalMinor - (r.expensesMinor ?? 0);
+type Settled = { id: string; name: string; jobs: number; totalMinor: number; expensesMinor?: number; receivedMinor: number; createdAt: number };
 
 /** What each rider collected and has not handed in. */
 function Cash({ base }: { base: string }) {
   const { data, error, reload } = useRemote<{ riders: Owed[]; history: Settled[]; partial: boolean }>(`${base}/cash`, 30000);
   const [open, setOpen] = useState<Owed | null>(null);
   if (!data) return error ? <Notice error={error} retry={reload} /> : <Busy />;
-  const short = (s: Settled) => s.totalMinor - s.receivedMinor;
+  const short = (s: Settled) => due(s) - s.receivedMinor;
   return (
-    <Section title="Cash with riders" action={<strong className="text-lg">{money(data.riders.reduce((sum, r) => sum + r.totalMinor, 0))}</strong>}>
-      <p className="mb-2 text-sm text-muted">What each rider collected and has not handed in, for deliveries from the last 60 days.</p>
+    <Section title="Cash with riders" action={<strong className="text-lg">{money(data.riders.reduce((sum, r) => sum + Math.max(0, due(r)), 0))}</strong>}>
+      <p className="mb-2 text-sm text-muted">What each rider collected and has not handed in, for deliveries from the last 60 days. Expenses you approved are taken off.</p>
       {data.partial && <Notice error="Only the latest 5,000 jobs are counted. Settle these first." />}
       {!data.riders.length && <p className="py-3 text-sm">Nothing to collect.</p>}
       <ul className="divide-y divide-line">
@@ -804,8 +846,9 @@ function Cash({ base }: { base: string }) {
             <span className="min-w-36 flex-1">
               <strong className="block">{r.name}</strong>
               <span className="text-sm text-muted">{r.jobs} {r.jobs === 1 ? "delivery" : "deliveries"} since {day(r.since)}</span>
+              {!!r.expensesMinor && <span className="block text-sm text-muted">{money(r.totalMinor)} collected, {money(r.expensesMinor)} in expenses</span>}
             </span>
-            <strong>{money(r.totalMinor)}</strong>
+            <strong>{due(r) < 0 ? `You owe ${money(-due(r))}` : money(due(r))}</strong>
             <Button onClick={() => setOpen(r)}>Settle</Button>
           </li>
         ))}
@@ -818,7 +861,8 @@ function Cash({ base }: { base: string }) {
               <li key={s.id} className="flex flex-wrap justify-between gap-2 py-2">
                 <span>{s.name}, {day(s.createdAt)}, {s.jobs} {s.jobs === 1 ? "delivery" : "deliveries"}</span>
                 <span>
-                  <strong>{money(s.receivedMinor)}</strong> of {money(s.totalMinor)}
+                  {due(s) < 0 ? <>Paid out <strong>{money(-s.receivedMinor)}</strong> of {money(-due(s))}</> : <><strong>{money(s.receivedMinor)}</strong> of {money(due(s))}</>}
+                  {!!s.expensesMinor && <span className="text-muted"> after {money(s.expensesMinor)} in expenses</span>}
                   {short(s) !== 0 && <span className="ml-2 font-semibold text-deal">{money(Math.abs(short(s)))} {short(s) > 0 ? "short" : "over"}</span>}
                 </span>
               </li>
@@ -832,17 +876,19 @@ function Cash({ base }: { base: string }) {
 }
 
 function SettleForm({ base, rider, onClose }: { base: string; rider: Owed; onClose: () => void }) {
-  const [amount, setAmount] = useState((rider.totalMinor / 100).toFixed(2));
+  const [amount, setAmount] = useState((Math.abs(due(rider)) / 100).toFixed(2));
+  // The rider spent more than they collected, so the money goes the other way.
+  const paying = due(rider) < 0;
   const [key] = useState(newKey);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const received = amount.trim() ? Math.round(Number(amount.replace(",", ".")) * 100) : NaN;
-  const ok = Number.isInteger(received) && received >= 0;
+  const ok = Number.isInteger(received) && received >= 0 && (!paying || received <= -due(rider));
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
-      await command(`${base}/settle`, { uid: rider.uid, totalMinor: rider.totalMinor, receivedMinor: received }, key);
+      await command(`${base}/settle`, { uid: rider.uid, totalMinor: rider.totalMinor, expensesMinor: rider.expensesMinor ?? 0, receivedMinor: paying ? 0 - received : received }, key);
       toast(`${rider.name} is settled`);
       onClose();
     } catch (e) {
@@ -851,12 +897,13 @@ function SettleForm({ base, rider, onClose }: { base: string; rider: Owed; onClo
     }
   };
   return (
-    <Dialog title={`Settle with ${rider.name}`} onClose={onClose} footer={<Button className="w-full" disabled={!ok || busy} onClick={() => void save()}>{busy ? "Saving…" : `I received ${money(ok ? received : null)}`}</Button>}>
+    <Dialog title={`Settle with ${rider.name}`} onClose={onClose} footer={<Button className="w-full" disabled={!ok || busy} onClick={() => void save()}>{busy ? "Saving…" : `${paying ? "I paid" : "I received"} ${money(ok ? received : null)}`}</Button>}>
       <div className="space-y-4">
         <p>
-          {rider.name} collected <strong>{money(rider.totalMinor)}</strong> from {rider.jobs} {rider.jobs === 1 ? "delivery" : "deliveries"}.
+          {rider.name} collected <strong>{money(rider.totalMinor)}</strong> from {rider.jobs} {rider.jobs === 1 ? "delivery" : "deliveries"}
+          {rider.expensesMinor ? <> and paid <strong>{money(rider.expensesMinor)}</strong> for expenses you approved. {paying ? "You owe them" : "They hand in"} <strong>{money(Math.abs(due(rider)))}</strong></> : null}.
         </p>
-        <Field label="Amount you received, in US dollars" hint="If it is less, the difference is shown as short in past settlements.">
+        <Field label={paying ? "Amount you paid the rider, in US dollars" : "Amount you received, in US dollars"} hint="If it is less, the difference is shown as short in past settlements.">
           <input inputMode="decimal" maxLength={10} value={amount} onChange={(e) => setAmount(e.target.value)} className={inputClass} />
         </Field>
         <Notice error={error} />

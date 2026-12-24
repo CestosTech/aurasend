@@ -82,7 +82,7 @@ export function Reach({ name, phone, text = "Hello, about your AuraSend delivery
 export function Stops({ from, to }: { from: ReactNode; to: ReactNode }) {
   return (
     <ol className="space-y-2 text-sm">
-      {([["Pickup", from, "bg-aura-dark"], ["Drop-off", to, "bg-deal"]] as const).map(([name, text, dot]) => (
+      {([["Pickup", from, "bg-ok"], ["Drop-off", to, "bg-deal"]] as const).map(([name, text, dot]) => (
         <li key={name} className="flex gap-3">
           <span aria-hidden className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${dot}`} />
           <span className="min-w-0">
@@ -121,7 +121,7 @@ export function Progress({ d }: { d: Pick<Delivery, "status" | "outcome"> }) {
 export function LiveNote({ seconds, live }: { seconds?: number | null; live: boolean }) {
   return (
     <p className="mt-3 flex items-center gap-2 text-sm font-semibold">
-      <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${live ? "animate-pulse bg-aura" : "bg-gray-400"}`} />
+      <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${live ? "animate-pulse bg-ok" : "bg-gray-400"}`} />
       {live ? `Live on the map${seconds != null ? `, updated ${seconds < 60 ? "just now" : ago(seconds)}` : ""}` : "Waiting for the rider's location. It comes back when their phone reconnects."}
     </p>
   );

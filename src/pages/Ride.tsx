@@ -7,6 +7,7 @@ import { uploadRiderPhoto } from "../lib/photo";
 import { ios, standalone } from "../lib/pwa";
 import { act, directions, enc, km, money, PARCELS, statusText, vehicleLabel, type Delivery, type Vehicle } from "../lib/send";
 import { useSeo } from "../lib/seo";
+import { RideLogs } from "./RideLogs";
 import { LiveMap, type Pin } from "../components/LiveMap";
 import { Busy, Button, Field, inputClass, Notice, Switch } from "../components/forms";
 import { PushSetting } from "../components/PushCard";
@@ -242,6 +243,7 @@ function Ride() {
         {(!job || job.status === "driver_notified") && <Switch checked={online} disabled={!data.ready && !online} onChange={(v) => void setOnline(v)} label={online ? "You are online" : "You are offline"} hint={online ? "Keep this page open to get jobs." : "Go online to get jobs near you."} />}
         {online && <Notice error={problem} />}
         {offered ? null : job ? card : online && !problem && <Section title="Waiting for a job">New jobs show here and ring. You have about 40 seconds to accept.</Section>}
+        <RideLogs hasVehicle={!!vehicle} onJob={!!job} changed={reload} />
         {alerts === "on" && <PushSetting />}
       </div>
       <LiveMap label="Your map" pins={pins} line={job ? [job.pickupCoords, job.destinationCoords] : undefined} className={`${offered ? "" : "order-first"} h-56 rounded-2xl ring-1 ring-line lg:sticky lg:top-20 lg:order-none lg:h-[calc(100dvh-6.5rem)]`} />

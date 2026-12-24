@@ -2,9 +2,11 @@
 
 @theme {
   --font-sans: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
-  --color-aura: #06c167;
-  --color-aura-dark: #048747;
-  --color-aura-deep: #03361f;
+  --color-aura: #1d5bff;
+  --color-aura-dark: #1546cc;
+  --color-aura-deep: #0f348f;
+  /* Green only says "good": live, available, approved, and the pickup pin. */
+  --color-ok: #048747;
   --color-ink: #111827;
   --color-muted: #6b7280;
   --color-line: #e5e7eb;

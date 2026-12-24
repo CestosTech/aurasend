@@ -45,7 +45,7 @@ export function PushSetting() {
   if (!user) return null;
   return (
     <section className="flex flex-col gap-3 rounded-2xl bg-white p-4 ring-1 ring-line sm:flex-row sm:items-center">
-      {state === "on" ? <BellRing className="h-6 w-6 shrink-0 text-aura-dark" /> : state === "needs-install" ? <Smartphone className="h-6 w-6 shrink-0 text-muted" /> : <BellOff className="h-6 w-6 shrink-0 text-muted" />}
+      {state === "on" ? <BellRing className="h-6 w-6 shrink-0 text-ok" /> : state === "needs-install" ? <Smartphone className="h-6 w-6 shrink-0 text-muted" /> : <BellOff className="h-6 w-6 shrink-0 text-muted" />}
       <div className="flex-1">
         <p className="font-bold">Notifications on this device</p>
         <p className="text-sm text-muted">

@@ -68,7 +68,7 @@ export type Delivery = {
 
 export type Job = Delivery & { customerName: string; customerPhone: string; priceMinor: number | null; plate: string; own?: boolean; source?: string; externalRef?: string; askedUid?: string | null };
 export type FleetRider = { uid: string; name: string; phone: string; photoUrl?: string; profileDone?: boolean; paused: boolean; vehicleId: string | null; companyId: string; status: string; location: Point | null; lastSeenSeconds: number | null; stale: boolean; job: Job | null; rating?: number; ratingCount?: number; trips?: number };
-export type Vehicle = { id: string; type: VehicleType; plate: string; make: string; model: string; color: string; label: string; status: "active" | "maintenance" | "retired"; assignedUid: string | null };
+export type Vehicle = { id: string; type: VehicleType; plate: string; make: string; model: string; color: string; label: string; status: "active" | "maintenance" | "retired"; assignedUid: string | null; odometerKm?: number | null; serviceEveryKm?: number | null; serviceEveryDays?: number | null; insuranceUntil?: string | null; registrationUntil?: string | null; reminders?: { kind: string; overdue: boolean; text: string }[] };
 
 /** A past delivery to fill the form with, set by "Send again" just before going home. */
 export const sendAgain: { from: Delivery | null } = { from: null };

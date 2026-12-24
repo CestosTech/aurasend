@@ -20,9 +20,10 @@ async function shrink(file: File, max = 900): Promise<Blob> {
 }
 
 /** Uploads a rider's photo. The id goes with their details when they save. */
-export async function uploadRiderPhoto(original: File) {
-  const file = await shrink(original);
-  const base = "/v1/delivery-courier/photo/uploads";
+export const uploadRiderPhoto = (original: File) => uploadPhoto("/v1/delivery-courier/photo/uploads", original);
+
+export async function uploadPhoto(base: string, original: File, max?: number) {
+  const file = await shrink(original, max);
   const start = await command<{ id: string; uploadUrl: string; type: string }>(base, { type: file.type, size: file.size }, crypto.randomUUID());
   const sent = await fetch(start.uploadUrl, { method: "PUT", headers: { "Content-Type": start.type }, body: file, signal: AbortSignal.timeout(120000) }).catch(() => null);
   if (!sent?.ok) throw new Error("The photo could not be uploaded. Check your connection and try again.");

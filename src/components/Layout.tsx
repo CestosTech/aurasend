@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { BarChart3, Bike, Building2, ChevronDown, ClipboardList, LogOut, Map as MapIcon, Package, Send, Settings, Share, Truck, User, UserPen, Users, X } from "lucide-react";
+import { BarChart3, Bike, Building2, ChevronDown, ClipboardList, LogOut, Map as MapIcon, Package, Plus, Send, Settings, Share, Truck, User, UserPen, Users, X } from "lucide-react";
 import { authConfigured, requireLogin, signOutUser, useAuthState } from "../lib/auth";
 import { mainSite, useRemote } from "../lib/api";
 import { useInstall } from "../lib/pwa";
@@ -80,7 +80,8 @@ function AccountButton() {
 /** The person's own places first: a rider gets "Ride", a company "My fleet".
  *  Customers aren't shown the company side; it is in the account menu. Inside a
  *  company, and on the company address, the menu is that company's own tools. */
-function useTabs() {
+type Tab = { href: string; label: string; icon: typeof Bike; match: (p: string) => boolean; badge?: number };
+function useTabs(): { tabs: Tab[]; newOrder?: string } {
   const { pathname } = useLocation();
   const { user } = useAuthState();
   const { data: mine, reload } = useRemote<Mine>(user && !user.isAnonymous ? "/v1/delivery-companies/mine" : null);
@@ -96,35 +97,36 @@ function useTabs() {
   const waiting = useWaiting(company?.id);
   if (company) {
     const base = `/company/${company.id}`;
-    const tool = (tab: string, label: string, icon: typeof Bike, badge = 0) => {
+    const tool = (tab: string, label: string, icon: typeof Bike, badge = 0, more: string[] = []) => {
       const href = tab ? `${base}/${tab}` : base;
-      return { href, label, icon, badge, match: (p: string) => p === href || (!tab && companySite && companies.length === 1 && p === "/") };
+      return { href, label, icon, badge, match: (p: string) => p === href || more.some((m) => p === `${base}/${m}`) || (!tab && companySite && companies.length === 1 && p === "/") };
     };
-    return [
+    const tabs = [
       tool("", "Live map", MapIcon),
-      tool("jobs", "Jobs", ClipboardList, waiting),
+      tool("jobs", "Jobs", ClipboardList, waiting.count),
       tool("riders", "Riders", Users),
-      tool("vehicles", "Vehicles", Truck),
+      tool("vehicles", "Vehicles", Truck, waiting.logs, ["logs", "costs"]),
       tool("report", "Report", BarChart3),
       ...(["owner", "manager"].includes(company.role) ? [tool("settings", "Settings", Settings)] : []),
     ];
+    return { tabs, newOrder: company.status === "approved" ? `${base}/new` : undefined };
   }
   const customer = [
     { href: sendPath, label: "Send", icon: Send, match: (p: string) => p === sendPath || p === "/send" },
     { href: "/deliveries", label: "Deliveries", icon: Package, match: (p: string) => p.startsWith("/deliveries") },
   ];
-  return companySite ? [fleet, ...ride] : [...customer, ...ride, ...(companies.length ? [fleet] : [])];
+  return { tabs: companySite ? [fleet, ...ride] : [...customer, ...ride, ...(companies.length ? [fleet] : [])] };
 }
 
 function InstallBanner() {
   const { mode, install, dismiss } = useInstall();
   if (!mode) return null;
   return (
-    <div className="fx-toast fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 flex items-center gap-3 rounded-2xl bg-aura-deep p-3 text-white shadow-xl md:inset-x-auto md:right-6 md:bottom-6 md:max-w-sm">
+    <div className="fx-toast fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 flex items-center gap-3 rounded-2xl bg-flash p-3 text-white shadow-xl md:inset-x-auto md:right-6 md:bottom-6 md:max-w-sm">
       <img src="/aura-icon-192.png" alt="" className="h-11 w-11 shrink-0 rounded-xl" />
       <div className="min-w-0 flex-1 text-sm">
         <strong className="block">Get the AuraSend app</strong>
-        <span className="text-white/80">
+        <span className="text-white/90">
           {mode === "ios" ? (
             <>
               Tap <Share className="inline h-4 w-4 align-text-bottom" aria-label="Share" /> then <b>Add to Home Screen</b>. You'll get notifications there.
@@ -135,7 +137,7 @@ function InstallBanner() {
         </span>
       </div>
       {mode === "prompt" && (
-        <button type="button" onClick={() => void install()} className="shrink-0 rounded-full bg-gold px-4 py-2 text-sm font-extrabold text-ink">
+        <button type="button" onClick={() => void install()} className="shrink-0 rounded-full bg-white px-4 py-2 text-sm font-extrabold text-flash-dark">
           Install
         </button>
       )}
@@ -148,7 +150,7 @@ function InstallBanner() {
 
 export function Layout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
-  const tabs: { href: string; label: string; icon: typeof Bike; match: (p: string) => boolean; badge?: number }[] = useTabs();
+  const { tabs, newOrder } = useTabs();
   const bare = pathname.startsWith("/track/");
   // Shown inside a delivery company's own website or app.
   if (pathname.startsWith("/book/"))
@@ -172,7 +174,12 @@ export function Layout({ children }: { children: ReactNode }) {
               </Link>
             ))}
           </nav>
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-2 lg:gap-3">
+            {newOrder && (
+              <Link href={newOrder} aria-label="New order" className="inline-flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-full bg-flash text-sm font-bold whitespace-nowrap text-white hover:bg-flash-dark sm:px-4 md:px-0 lg:px-4">
+                <Plus className="h-5 w-5" /> <span className="hidden sm:inline md:hidden lg:inline">New order</span>
+              </Link>
+            )}
             <AccountButton />
           </div>
         </div>
