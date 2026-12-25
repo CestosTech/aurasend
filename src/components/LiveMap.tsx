@@ -4,7 +4,7 @@ import { ahead, decodePath, googleMaps, mapsKey, mapStyle, MONROVIA, type Point 
 // Pins and riders on one map. Google's map when this site has a key; a simple
 // drawing of the same positions when it doesn't or Google can't be reached.
 
-export type Pin = { id: string; at: Point; kind: "pickup" | "dropoff" | "rider"; label?: string; color?: string; faded?: boolean; /** Shown for interest only: the map doesn't move to include it. */ quiet?: boolean };
+export type Pin = { id: string; at: Point; kind: "pickup" | "dropoff" | "rider"; label?: string; color?: string; faded?: boolean; /** Its place in a trip. */ n?: number; /** Shown for interest only: the map doesn't move to include it. */ quiet?: boolean };
 const colors = { pickup: "#048747", dropoff: "#e11d2e", rider: "#1d5bff" };
 const colorOf = (p: Pin) => (p.faded ? "#9ca3af" : p.color ?? colors[p.kind]);
 
@@ -13,12 +13,12 @@ const pinSvg = (p: Pin, active: boolean) => {
   const body =
     p.kind === "rider"
       ? `<circle cx="16" cy="16" r="${active ? 14 : 11}" fill="${c}" stroke="#fff" stroke-width="3"/><path d="M16 10l5 11-5-2.6L11 21z" fill="#fff"/>`
-      : `<path d="M16 30s10-9.2 10-17A10 10 0 0 0 6 13c0 7.800 10 17 10 17z" fill="${c}" stroke="#fff" stroke-width="2"/><circle cx="16" cy="13" r="4" fill="#fff"/>`;
+      : `<path d="M16 30s10-9.2 10-17A10 10 0 0 0 6 13c0 7.800 10 17 10 17z" fill="${c}" stroke="#fff" stroke-width="2"/>${p.n ? `<text x="16" y="17.500" text-anchor="middle" font-family="Arial,sans-serif" font-size="12" font-weight="700" fill="#fff">${p.n}</text>` : '<circle cx="16" cy="13" r="4" fill="#fff"/>'}`;
   return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">${body}</svg>`)}`;
 };
 
 /** Roads as Google encodes them: the whole trip, and what the rider at `at` has left. A road we don't know is not drawn. */
-export type Road = { trip?: string | null; leg?: string | null; at?: Point | null };
+export type Road = { /** In parts when there are several stops. */ trip?: string | (string | null)[] | null; leg?: string | null; at?: Point | null };
 
 type Props = { pins: Pin[]; road?: Road; selected?: string | null; onSelect?: (id: string) => void; className?: string; label: string };
 
@@ -46,8 +46,10 @@ export function LiveMap(props: Props) {
   );
 }
 
+const parts = (road?: Road) => [road?.trip ?? []].flat().filter(Boolean) as string[];
 function useRoad(road?: Road) {
-  const trip = useMemo(() => decodePath(road?.trip), [road?.trip]);
+  const key = parts(road).join();
+  const trip = useMemo(() => parts(road).flatMap(decodePath), [key]);
   const leg = useMemo(() => decodePath(road?.leg), [road?.leg]);
   const rest = useMemo(() => ahead(leg, road?.at), [leg, road?.at?.lat, road?.at?.lng]);
   return { trip, leg: rest };
@@ -119,7 +121,7 @@ function GoogleMap({ pins, road, selected, onSelect, onFail }: Props & { onFail:
   // Fit when the set of pins changes, not on every movement, so the map
   // doesn't jump while someone is looking at it.
   const framed = pins.filter((p) => !p.quiet);
-  const fitKey = framed.map((p) => (p.kind === "rider" ? p.id : `${p.id}${p.at.lat}${p.at.lng}`)).sort().join() + (road?.trip ?? "");
+  const fitKey = framed.map((p) => (p.kind === "rider" ? p.id : `${p.id}${p.at.lat}${p.at.lng}`)).sort().join() + parts(road).slice(1).join();
   useEffect(() => {
     if (!map || !framed.length) return;
     const g = (window as any).google.maps;
@@ -146,7 +148,7 @@ function GoogleMap({ pins, road, selected, onSelect, onFail }: Props & { onFail:
     const bounds = new (window as any).google.maps.LatLngBounds();
     [p.at, ...trip, ...leg].forEach((at) => bounds.extend(at));
     map.fitBounds(bounds, 56);
-  }, [map, selected, road?.trip]);
+  }, [map, selected, parts(road).slice(1).join()]);
   return <div ref={box} className="absolute inset-0" />;
 }
 

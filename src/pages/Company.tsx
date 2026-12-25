@@ -5,7 +5,7 @@ import { HomePage } from "./Home";
 import { authConfigured, requireLogin, useAuthState } from "../lib/auth";
 import type { Point } from "../lib/maps";
 import { Link, navigate } from "../lib/router";
-import { ago, COLLECTED, day, enc, ENDED, etaText, km, money, newKey, riderStatus, statusText, statusTone, VEHICLES, vehicleLabel, whatsapp, type FleetRider, type Job, type Vehicle, type VehicleType } from "../lib/send";
+import { ago, canTake, COLLECTED, day, enc, ENDED, etaText, km, money, newKey, riderStatus, statusText, statusTone, VEHICLES, vehicleLabel, whatsapp, type FleetRider, type Job, type Vehicle, type VehicleType } from "../lib/send";
 import { uploadPhoto } from "../lib/photo";
 import { COLOURS, makesFor, modelsFor } from "../lib/vehicles";
 import { setWaiting } from "../lib/waiting";
@@ -14,6 +14,7 @@ import { downloadCsv } from "../lib/csv";
 import type { Mine } from "../components/Layout";
 import { CompanyReports } from "../components/Reports";
 import { LiveMap, type Pin } from "../components/LiveMap";
+import { riderLabel, stopPins, TripPlanner, tripRoad, TripStops } from "../components/Trip";
 import { DateTimeField, Dialog, Dropdown } from "../components/Pickers";
 import { CostsTab, LogsTab, RateSetting, VehiclePages } from "./CompanyLogs";
 import { Busy, Button, Chips, Field, inputClass, Notice, Status, Switch } from "../components/forms";
@@ -262,12 +263,14 @@ function MapTab({ fleet, send }: { fleet: Fleet; send: Send }) {
   const { riders, vehicles } = fleet;
   const plate = (r: FleetRider) => vehicles.find((v) => v.id === r.vehicleId);
   const rider = riders.find((r) => r.uid === selected);
+  const [open, setOpen] = useState<string | null>(null);
+  const trip = rider?.trip?.stops.length ? rider.trip : null;
   const pins = useMemo<Pin[]>(
     () => [
       ...riders.filter((r) => r.location && r.status !== "paused" && (r.status !== "offline" || (r.lastSeenSeconds ?? 1e9) < 86400)).map((r) => ({ id: r.uid, at: r.location!, kind: "rider" as const, label: r.name.split(" ").slice(-1)[0], color: riderStatus[r.status].color, faded: r.stale })),
-      ...(rider?.job ? [{ id: "from", at: rider.job.pickupCoords, kind: "pickup" as const, label: "Pickup" }, { id: "to", at: rider.job.destinationCoords, kind: "dropoff" as const, label: "Drop-off" }] : []),
+      ...(trip ? stopPins(trip.stops) : rider?.job ? [{ id: "from", at: rider.job.pickupCoords, kind: "pickup" as const, label: "Pickup" }, { id: "to", at: rider.job.destinationCoords, kind: "dropoff" as const, label: "Drop-off" }] : []),
     ],
-    [riders, rider?.job?.id],
+    [riders, rider?.job?.id, trip],
   );
   if (!riders.length)
     return (
@@ -296,6 +299,7 @@ function MapTab({ fleet, send }: { fleet: Fleet; send: Send }) {
                   {plate(r) ? `${vehicleLabel(plate(r)!.type)} ${plate(r)!.plate}` : "No vehicle"}
                   {r.stale ? `, seen ${ago(r.lastSeenSeconds)}` : ""}
                 </span>
+                {(r.jobs?.length ?? 0) > 1 && <span className="block text-xs font-semibold">{r.jobs!.length} parcels on this trip</span>}
                 {r.job && etaText(r.job) && <span className="block text-xs font-semibold text-flash-dark">{etaText(r.job)}</span>}
               </span>
               <Dot status={r.status} />
@@ -306,13 +310,14 @@ function MapTab({ fleet, send }: { fleet: Fleet; send: Send }) {
                   <span className="text-sm">{r.phone}</span>
                   <Reach name={r.name} phone={r.phone} text={`Hello ${r.name}, this is ${fleet.company.name} dispatch.`} />
                 </div>
-                {r.job && <JobView job={r.job} send={send} />}
+                {!!r.trip?.stops.length && <TripStops stops={r.trip.stops} parcels={r.jobs} selected={(r.jobs!.find((j) => j.id === open) ?? r.job)?.id} onPick={setOpen} />}
+                {r.job && <JobView key={(r.jobs?.find((j) => j.id === open) ?? r.job).id} job={r.jobs?.find((j) => j.id === open) ?? r.job} send={send} />}
               </div>
             )}
           </div>
         ))}
       </div>
-      <LiveMap label="Fleet map" pins={pins} selected={selected} onSelect={setSelected} road={rider?.job ? { trip: rider.job.path, leg: rider.job.eta?.path, at: rider.location } : undefined} className="order-first h-72 rounded-2xl ring-1 ring-line lg:order-none lg:h-[calc(100dvh-11rem)]" />
+      <LiveMap label="Fleet map" pins={pins} selected={selected} onSelect={setSelected} road={trip ? tripRoad(trip, rider!.location) : rider?.job ? { trip: rider.job.path, leg: rider.job.eta?.path, at: rider.location } : undefined} className="order-first h-72 rounded-2xl ring-1 ring-line lg:order-none lg:h-[calc(100dvh-11rem)]" />
     </div>
   );
 }
@@ -651,8 +656,7 @@ function WaitingOrder({ job, fleet, send }: { job: Job & { mine: boolean }; flee
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState<string | null>(null);
   const asked = fleet.riders.find((r) => r.uid === job.askedUid);
-  const free = fleet.riders.filter((r) => r.status === "available" && r.profileDone);
-  const type = (r: FleetRider) => vehicleLabel(fleet.vehicles.find((v) => v.id === r.vehicleId)?.type);
+  const free = fleet.riders.filter(canTake);
   const act = async (body: object, done: string) => {
     setBusy(true);
     const ok = await send(`jobs/${enc(job.id)}`, { ...body, expectedVersion: job.version }, done);
@@ -670,7 +674,7 @@ function WaitingOrder({ job, fleet, send }: { job: Job & { mine: boolean }; flee
       </p>
       <Stops from={`${job.customerName}, ${job.pickupAddress}`} to={`${job.recipientName ? `${job.recipientName}, ` : ""}${job.destinationAddress}`} />
       <div className="flex flex-wrap items-center gap-2">
-        <Dropdown label="Rider" className="w-60" placeholder={free.length ? "Choose a free rider" : "No rider is free"} value={uid} disabled={!free.length} options={free.map((r) => ({ value: r.uid, label: `${r.name}, ${type(r)}` }))} onChange={setUid} />
+        <Dropdown label="Rider" className="w-60" placeholder={free.length ? "Choose a rider" : "No rider is free"} value={uid} disabled={!free.length} options={free.map((r) => ({ value: r.uid, label: riderLabel(r, fleet.vehicles) }))} onChange={setUid} />
         <Button disabled={busy || !free.some((r) => r.uid === uid)} onClick={async () => (await act({ action: "assign", uid }, "The rider is alerted and has a minute to accept")) && setUid("")}>Send to rider</Button>
         <Reach name={job.customerName} phone={job.customerPhone} text={`Hello ${job.customerName}, this is ${fleet.company.name} about your delivery.`} />
         {job.mine && <Link href={`/deliveries/${enc(job.id)}`} className="font-semibold text-flash-dark underline">Open</Link>}
@@ -689,14 +693,25 @@ function WaitingOrder({ job, fleet, send }: { job: Job & { mine: boolean }; flee
 
 function JobsTab({ fleet, base, send }: { fleet: Fleet; base: string; send: Send }) {
   const [before, setBefore] = useState<number[]>([]);
+  const [planning, setPlanning] = useState(false);
   const cursor = before.at(-1);
   const { data, error, reload } = useRemote<{ waiting: (Job & { mine: boolean })[]; jobs: Job[]; next: number | null }>(`${base}/jobs${cursor ? `?before=${cursor}` : ""}`, 10000);
   if (!data) return error ? <Notice error={error} retry={reload} /> : <Busy />;
   if (!data.jobs.length && !data.waiting.length) return <Empty title="No jobs yet">Deliveries your riders accept show here, and so do orders you enter yourself.</Empty>;
+  // Orders nobody is being asked about right now.
+  const loose = data.waiting.filter((j) => ["requested", "searching", "search_decision"].includes(j.status));
+  const sent: Send = async (...a) => { const ok = await send(...a); reload(); return ok; };
   return (
     <div className="space-y-3">
+      {planning && <TripPlanner base={base} orders={loose} riders={fleet.riders} vehicles={fleet.vehicles} send={sent} onClose={() => setPlanning(false)} />}
       {!!data.waiting.length && (
         <Section title={`Your orders without a rider (${data.waiting.length})`}>
+          {loose.length > 1 && (
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-flash/5 p-3">
+              <p className="text-sm">One rider can take several of these on one trip.</p>
+              <Button onClick={() => setPlanning(true)}>Plan a trip</Button>
+            </div>
+          )}
           <ul className="divide-y divide-line">
             {data.waiting.map((j) => (
               <WaitingOrder key={j.id} job={j} fleet={fleet} send={async (...a) => { const ok = await send(...a); reload(); return ok; }} />
@@ -712,7 +727,7 @@ function JobsTab({ fleet, base, send }: { fleet: Fleet; base: string; send: Send
               <span className="text-muted">{day(j.createdAt)}</span>
             </p>
             {/* The fleet has the arrival times of the jobs under way. */}
-            <JobView job={{ ...j, eta: fleet.riders.find((r) => r.job?.id === j.id && r.job.status === j.status)?.job?.eta }} send={async (...a) => { const ok = await send(...a); reload(); return ok; }} />
+            <JobView job={{ ...j, eta: fleet.riders.flatMap((r) => r.jobs ?? (r.job ? [r.job] : [])).find((x) => x.id === j.id && x.status === j.status)?.eta }} send={async (...a) => { const ok = await send(...a); reload(); return ok; }} />
           </article>
         ))}
       </div>

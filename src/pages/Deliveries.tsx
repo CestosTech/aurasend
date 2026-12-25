@@ -5,7 +5,7 @@ import { useUser } from "../lib/auth";
 import { useNearby } from "../lib/nearby";
 import { ios, standalone } from "../lib/pwa";
 import { Link, navigate } from "../lib/router";
-import { act, clock, COLLECTED, day, enc, ENDED, minutes, money, PARCELS, SEARCHING, sendAgain, statusText, statusTone, vehicleLabel, whatsapp, type Delivery } from "../lib/send";
+import { act, clock, COLLECTED, day, enc, ENDED, minutes, money, otherStops, PARCELS, SEARCHING, sendAgain, statusText, statusTone, vehicleLabel, whatsapp, type Delivery } from "../lib/send";
 import { useSeo } from "../lib/seo";
 import { sendPath } from "../lib/start";
 import { LiveMap, type Pin } from "../components/LiveMap";
@@ -134,8 +134,9 @@ function Detail({ id, home, onStatus }: { id: string } & Frame) {
             {statusText(d)}
           </h1>
           {SEARCHING.includes(d.status) && <p className="mt-1 text-sm text-muted">{!d.onlyCompanyId ? "We ask the best rider near the pickup first, then the next." : d.dispatch === "manual" ? "The delivery company is choosing a rider for you." : "We are asking the delivery company's nearest rider."} {home ? "Keep this page open to follow it." : "You can close this page."}</p>}
-          {d.eta && !collected && d.eta.pickupSeconds ? <p className="mt-1">At the pickup in about {minutes(d.eta.pickupSeconds)}, delivered by about {clock(d.eta.arrivalAt)}.</p> : null}
+          {d.eta && !collected ? <p className="mt-1">{d.eta.pickupSeconds ? `At the pickup in about ${minutes(d.eta.pickupSeconds)}, delivered` : "Delivered"} by about {clock(d.eta.arrivalAt)}.</p> : null}
           {d.eta && d.status === "in_progress" && <p className="mt-1">Arriving at about {clock(d.eta.arrivalAt)}.</p>}
+          {!!d.eta?.stopsBefore && <p className="mt-1">Your rider has {otherStops(d.eta.stopsBefore)} before this drop-off.</p>}
           <Progress d={d} />
           {live && d.driverId && <LiveNote live={!!d.driverLocation} seconds={d.driverLocation?.receivedAt && d.serverNow ? Math.max(0, Math.round((d.serverNow - d.driverLocation.receivedAt) / 1000)) : null} />}
           {d.closedReason && <p className="mt-1 text-sm">{d.companyName}: {d.closedReason}</p>}

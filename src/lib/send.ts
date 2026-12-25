@@ -58,7 +58,7 @@ export type Delivery = {
   driverLocation?: (Point & { receivedAt?: number }) | null;
   driverProfile?: { name: string; companyName?: string; phone?: string; photoUrl?: string; rating?: number; ratingCount?: number; trips?: number; vehicleDetails?: Record<string, string> } | null;
   vehicle?: { type: string; plate: string; make?: string; model?: string; color?: string; photoUrl?: string } | null;
-  eta?: { pickupSeconds: number | null; arrivalAt: number; path?: string | null } | null;
+  eta?: { pickupSeconds: number | null; arrivalAt: number; path?: string | null; stopsBefore?: number } | null;
   route?: { polyline?: { encodedPolyline?: string } } | null;
   offerExpiresAt?: number;
   decisionExpiresAt?: number;
@@ -70,12 +70,21 @@ export type Delivery = {
 /** When a rider gets there, in words. Empty while their position is unknown. */
 export function etaText(d: Pick<Delivery, "status" | "eta">) {
   if (!d.eta) return "";
-  if (d.status === "in_progress") return `Drop-off at about ${clock(d.eta.arrivalAt)}`;
+  const first = d.eta.stopsBefore ? ` after ${otherStops(d.eta.stopsBefore)}` : "";
+  if (d.status === "in_progress") return `Drop-off at about ${clock(d.eta.arrivalAt)}${first}`;
   if (!["accepted", "driver_en_route", "driver_arrived"].includes(d.status)) return "";
-  return `${d.eta.pickupSeconds ? `Pickup in about ${minutes(d.eta.pickupSeconds)}, drop-off` : "Drop-off"} at about ${clock(d.eta.arrivalAt)}`;
+  return `${d.eta.pickupSeconds ? `Pickup in about ${minutes(d.eta.pickupSeconds)}, drop-off` : "Drop-off"} at about ${clock(d.eta.arrivalAt)}${first}`;
 }
+export const otherStops = (n: number) => `${n} other ${n === 1 ? "stop" : "stops"}`;
+
+/** A rider with several parcels visits these, in this order. */
+export type TripStop = { rideId: string; kind: "pickup" | "dropoff"; at: Point; seconds?: number; arrivalAt?: number; address?: string; name?: string; carried?: boolean };
+export type TripPlan = { stops: TripStop[]; paths: (string | null)[]; approximate: boolean };
+export const MAX_PARCELS = 5;
+/** Free, or on the road with room for more parcels. */
+export const canTake = (r: FleetRider) => !!r.profileDone && !r.paused && !r.asked && (r.status === "available" || (!!r.jobs?.length && r.jobs.length < MAX_PARCELS));
 export type Job = Delivery & { path?: string | null; customerName: string; customerPhone: string; priceMinor: number | null; plate: string; own?: boolean; source?: string; externalRef?: string; askedUid?: string | null };
-export type FleetRider = { uid: string; name: string; phone: string; photoUrl?: string; profileDone?: boolean; paused: boolean; vehicleId: string | null; companyId: string; status: string; location: Point | null; lastSeenSeconds: number | null; stale: boolean; job: Job | null; rating?: number; ratingCount?: number; trips?: number };
+export type FleetRider = { uid: string; name: string; phone: string; photoUrl?: string; profileDone?: boolean; paused: boolean; vehicleId: string | null; companyId: string; status: string; location: Point | null; lastSeenSeconds: number | null; stale: boolean; job: Job | null; /** Everything on board, next stop first. */ jobs?: Job[]; trip?: TripPlan; asked?: boolean; rating?: number; ratingCount?: number; trips?: number };
 export type Vehicle = { id: string; type: VehicleType; plate: string; make: string; model: string; color: string; label: string; status: "active" | "maintenance" | "retired"; assignedUid: string | null; photoUrl?: string; odometerKm?: number | null; serviceEveryKm?: number | null; serviceEveryDays?: number | null; insuranceUntil?: string | null; registrationUntil?: string | null; reminders?: { kind: string; overdue: boolean; text: string }[] };
 
 /** A past delivery to fill the form with, set by "Send again" just before going home. */

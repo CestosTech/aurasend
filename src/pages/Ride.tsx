@@ -5,16 +5,17 @@ import { usePushState } from "../lib/push";
 import type { Point } from "../lib/maps";
 import { uploadRiderPhoto } from "../lib/photo";
 import { ios, standalone } from "../lib/pwa";
-import { act, directions, enc, etaText, km, money, PARCELS, statusText, vehicleLabel, type Delivery, type Vehicle } from "../lib/send";
+import { act, directions, enc, etaText, km, money, PARCELS, statusText, vehicleLabel, type Delivery, type TripPlan, type TripStop, type Vehicle } from "../lib/send";
 import { useSeo } from "../lib/seo";
 import { RideLogs } from "./RideLogs";
 import { LiveMap, type Pin } from "../components/LiveMap";
+import { stopPins, tripRoad, TripStops } from "../components/Trip";
 import { Busy, Button, Field, inputClass, Notice, Switch } from "../components/forms";
 import { PushSetting } from "../components/PushCard";
 import { confirmDialog, toast } from "../components/Toast";
 import { Empty, Face, PinScreen, Reach, Section, SignInGate, Stops, useNow } from "../components/ui";
 
-type Courier = { company: { id: string; name: string; phone: string }; name: string; phone: string; photoUrl: string; profileDone: boolean; vehicle: Vehicle | null; ready: boolean; reason: string; presence: { online: boolean; location: Point | null } | null; job: Delivery | null; serverNow: number };
+type Courier = { /** Parcels on board, the offer to answer, and the stops of a trip with several. */ jobs?: Delivery[]; offers?: Delivery[]; trip?: TripPlan | null; offerStops?: TripStop[]; company: { id: string; name: string; phone: string }; name: string; phone: string; photoUrl: string; profileDone: boolean; vehicle: Vehicle | null; ready: boolean; reason: string; presence: { online: boolean; location: Point | null } | null; job: Delivery | null; serverNow: number };
 
 export function RidePage() {
   useSeo({ title: "Ride", noindex: true });
@@ -169,6 +170,10 @@ function Ride() {
   const [wants, setWants] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
+  // A stop the rider opened instead of the next one, until that stop is done.
+  const [picked, setPicked] = useState<string | null>(null);
+  const left = data?.trip?.stops.length ?? 0;
+  useEffect(() => setPicked(null), [left]);
   const alerts = usePushState();
   const online = wants ?? data?.presence?.online ?? false;
   useEffect(() => {
@@ -187,7 +192,15 @@ function Ride() {
       <Busy />
     );
 
-  const { job, vehicle } = data;
+  const { vehicle } = data;
+  const asking = data.job?.status === "driver_notified";
+  const offers = data.offers ?? (asking ? [data.job!] : []);
+  const jobs = data.jobs ?? (data.job && !asking ? [data.job] : []);
+  const trip = data.trip?.stops.length ? data.trip : null;
+  const next = trip?.stops[0].rideId;
+  const current = jobs.find((j) => j.id === picked) ?? jobs.find((j) => j.id === next) ?? jobs[0] ?? null;
+  const offered = !!offers.length;
+  const job = current ?? offers[0] ?? null;
   // A parcel in hand always comes first.
   if (!job && (editing || !data.profileDone)) return <ProfileForm data={data} onSaved={reload} onClose={data.profileDone ? () => setEditing(false) : undefined} />;
   const setOnline = async (on: boolean) => {
@@ -215,16 +228,22 @@ function Ride() {
   const me = at ?? data.presence?.location ?? null;
   const pins: Pin[] = [
     ...(me ? [{ id: "me", at: me, kind: "rider" as const, label: "You" }] : []),
-    ...(job ? [{ id: "from", at: job.pickupCoords, kind: "pickup" as const, label: "Pickup" }, { id: "to", at: job.destinationCoords, kind: "dropoff" as const, label: "Drop-off" }] : []),
+    ...(offered && data.offerStops?.length ? stopPins(data.offerStops) : trip ? stopPins(trip.stops) : job ? [{ id: "from", at: job.pickupCoords, kind: "pickup" as const, label: "Pickup" }, { id: "to", at: job.destinationCoords, kind: "dropoff" as const, label: "Drop-off" }] : []),
   ];
 
-  const card = job && <JobCard job={job} companyId={data.company.id} companyPhone={data.company.phone} busy={busy} run={run} serverNow={data.serverNow} />;
-  // A new offer goes above everything, so Accept is on screen at once.
-  const offered = job?.status === "driver_notified";
+  const card = current && <JobCard key={current.id} job={current} companyId={data.company.id} companyPhone={data.company.phone} busy={busy} run={run} />;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,27rem)_1fr] lg:items-start">
       <div className="space-y-4">
-        {offered && card}
+        {/* A new offer goes above everything, so Accept is on screen at once. */}
+        {offered && <OfferCard key={offers[0].id} offers={offers} jobs={jobs} stops={data.offerStops ?? []} busy={busy} run={run} serverNow={data.serverNow} />}
+        {/* The work in hand comes before the profile and settings. */}
+        {trip && (
+          <Section title={`Your trip, ${jobs.length} ${jobs.length === 1 ? "parcel" : "parcels"}`}>
+            <TripStops stops={trip.stops} parcels={jobs} selected={current?.id} onPick={setPicked} />
+          </Section>
+        )}
+        {card}
         <div className="flex flex-wrap items-start gap-3">
           <Face src={data.photoUrl} name={data.name} className="h-14 w-14" />
           <div className="min-w-48 flex-1">
@@ -244,13 +263,13 @@ function Ride() {
           </div>
         )}
         {!data.ready && !job && <Notice error={data.reason} />}
-        {(!job || job.status === "driver_notified") && <Switch checked={online} disabled={!data.ready && !online} onChange={(v) => void setOnline(v)} label={online ? "You are online" : "You are offline"} hint={online ? "Keep this page open to get jobs." : "Go online to get jobs near you."} />}
+        {!jobs.length && <Switch checked={online} disabled={!data.ready && !online} onChange={(v) => void setOnline(v)} label={online ? "You are online" : "You are offline"} hint={online ? "Keep this page open to get jobs." : "Go online to get jobs near you."} />}
         {online && <Notice error={problem} />}
-        {offered ? null : job ? card : online && !problem && <Section title="Waiting for a job">New jobs show here and ring. You have about 40 seconds to accept.</Section>}
+        {!card && !offered && online && !problem && <Section title="Waiting for a job">New jobs show here and ring. You have about 40 seconds to accept.</Section>}
         <RideLogs hasVehicle={!!vehicle} onJob={!!job} changed={reload} />
         {alerts === "on" && <PushSetting />}
       </div>
-      <LiveMap label="Your map" pins={pins} road={job ? { trip: job.route?.polyline?.encodedPolyline, leg: job.eta?.path, at: me } : undefined} className={`${offered ? "" : "order-first"} h-56 rounded-2xl ring-1 ring-line lg:sticky lg:top-20 lg:order-none lg:h-[calc(100dvh-6.5rem)]`} />
+      <LiveMap label="Your map" pins={pins} road={offered && data.offerStops?.length ? undefined : trip ? tripRoad(trip, me) : job ? { trip: job.route?.polyline?.encodedPolyline, leg: job.eta?.path, at: me } : undefined} className={`${offered ? "" : "order-first"} h-56 rounded-2xl ring-1 ring-line lg:sticky lg:top-20 lg:order-none lg:h-[calc(100dvh-6.5rem)]`} />
     </div>
   );
 }
@@ -288,21 +307,22 @@ function ring() {
   }
 }
 
-function JobCard({ job, companyId, companyPhone, busy, run, serverNow }: { job: Delivery; companyId: string; companyPhone: string; busy: boolean; run: (fn: () => Promise<unknown>) => Promise<void>; serverNow: number }) {
-  const offered = job.status === "driver_notified";
-  const [code, setCode] = useState("");
+type Run = (fn: () => Promise<unknown>) => Promise<void>;
+const parcelText = (job: Delivery) => `${PARCELS.find((p) => p.value === job.parcelType)?.label ?? "Parcel"}, ${job.parcelSize}`;
+
+/** One delivery, or a whole trip, to accept or skip in one tap. */
+function OfferCard({ offers, jobs, stops, busy, run, serverNow }: { offers: Delivery[]; jobs: Delivery[]; stops: TripStop[]; busy: boolean; run: Run; serverNow: number }) {
+  const job = offers[0];
   const now = useNow(1000);
   const skew = useRef(serverNow - Date.now());
   skew.current = serverNow - Date.now() > skew.current ? serverNow - Date.now() : skew.current;
   useEffect(() => {
-    if (!offered) return;
     window.scrollTo({ top: 0 });
     // Keeps ringing until the rider answers or the offer moves on.
     ring();
     const again = setInterval(ring, 4000);
     return () => clearInterval(again);
-  }, [offered, job.id]);
-  useEffect(() => setCode(""), [job.status]);
+  }, []);
 
   const respond = (action: "accept" | "reject") =>
     run(async () => {
@@ -316,31 +336,34 @@ function JobCard({ job, companyId, companyPhone, busy, run, serverNow }: { job: 
         }
       }
     });
-  const price = money(job.agreedPriceMinor ?? job.quotedFareMinor);
-  const what = `${PARCELS.find((p) => p.value === job.parcelType)?.label ?? "Parcel"}, ${job.parcelSize}`;
-  if (offered) {
+  const many = offers.length > 1;
     const left = Math.max(0, Math.round(((job.offerExpiresAt ?? 0) - now - skew.current) / 1000));
     return (
       <section className="space-y-4 rounded-2xl bg-white p-5 ring-2 ring-flash" aria-live="assertive">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="font-bold text-flash-dark">New delivery, {left} s to answer</p>
-            <p className="text-3xl font-extrabold">{price}</p>
+            <p className="font-bold text-flash-dark">{many ? `New trip, ${offers.length} parcels` : jobs.length ? "Add to your trip" : "New delivery"}, {left} s to answer</p>
+            <p className="text-3xl font-extrabold">{money(offers.reduce((sum, o) => sum + (o.quotedFareMinor ?? 0), 0))}</p>
           </div>
           <p className="text-right text-sm text-muted">
-            {km(job.distanceMeters)}
+            {many ? `${stops.length} stops` : km(job.distanceMeters)}
             <br />
-            {what}
+            {many ? "in total" : parcelText(job)}
           </p>
         </div>
-        <Stops from={job.pickupAddress} to={job.destinationAddress} />
+        {stops.length ? <TripStops stops={stops} parcels={[...jobs, ...offers]} fresh={jobs.length ? offers.map((o) => o.id) : undefined} /> : <Stops from={job.pickupAddress} to={job.destinationAddress} />}
         <div className="grid grid-cols-[1fr_2fr] gap-2">
           <Button tone="secondary" disabled={busy} onClick={() => void respond("reject")}>Skip</Button>
-          <Button className="py-3.5 text-base" disabled={busy} onClick={() => void respond("accept")}>{busy ? "One moment…" : "Accept"}</Button>
+          <Button className="py-3.5 text-base" disabled={busy} onClick={() => void respond("accept")}>{busy ? "One moment…" : many ? "Accept all" : "Accept"}</Button>
         </div>
       </section>
     );
-  }
+}
+
+function JobCard({ job, companyId, companyPhone, busy, run }: { job: Delivery; companyId: string; companyPhone: string; busy: boolean; run: Run }) {
+  const [code, setCode] = useState("");
+  useEffect(() => setCode(""), [job.status]);
+  const price = money(job.agreedPriceMinor ?? job.quotedFareMinor);
 
   const step = {
     accepted: { title: "Job accepted", label: "Start, going to pickup", action: "driver_en_route" },
@@ -372,7 +395,7 @@ function JobCard({ job, companyId, companyPhone, busy, run, serverNow }: { job: 
         </a>
       </div>
       <p className="text-sm">
-        {what}. {job.notes}
+        {parcelText(job)}. {job.notes}
       </p>
       <p className={`rounded-xl p-3 text-sm font-semibold ${collectHere ? "bg-gold/20" : "bg-page"}`}>{collectHere ? `Collect ${price} from ${person.name} here.` : job.payer === "recipient" ? `The recipient pays ${price} at drop-off.` : "Already paid at pickup."}</p>
       {step && (
