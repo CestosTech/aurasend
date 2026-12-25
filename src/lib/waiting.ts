@@ -9,6 +9,6 @@ export function setWaiting(id: string, count: number, logs: number) {
   listeners.forEach((l) => l());
 }
 export function useWaiting(id?: string) {
-  const w = useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), () => now);
+  const w = useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), () => now, () => now);
   return id && w.id === id ? w : { count: 0, logs: 0 };
 }

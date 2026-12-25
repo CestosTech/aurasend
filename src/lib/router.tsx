@@ -102,7 +102,7 @@ export function navigate(to: string, { replace = false } = {}) {
 }
 
 export function useLocation() {
-  const path = useSyncExternalStore(subscribe, snapshot);
+  const path = useSyncExternalStore(subscribe, snapshot, snapshot);
   const url = new URL(path, location.origin);
   return { pathname: url.pathname, params: url.searchParams, href: path };
 }

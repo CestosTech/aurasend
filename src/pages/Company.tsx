@@ -2,17 +2,19 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { Bike, Camera, ClipboardList, Download, Map as MapIcon, MapPin, Plus, Share2 } from "lucide-react";
 import { command, friendly, useRemote } from "../lib/api";
 import { HomePage } from "./Home";
-import { authConfigured, requireLogin, useAuthState } from "../lib/auth";
+import { authConfigured, likelySignedIn, requireLogin, useAuthState } from "../lib/auth";
 import type { Point } from "../lib/maps";
 import { Link, navigate } from "../lib/router";
 import { ago, canTake, COLLECTED, day, enc, ENDED, etaText, km, money, newKey, riderStatus, statusText, statusTone, VEHICLES, vehicleLabel, whatsapp, type FleetRider, type Job, type Vehicle, type VehicleType } from "../lib/send";
 import { uploadPhoto } from "../lib/photo";
 import { COLOURS, makesFor, modelsFor } from "../lib/vehicles";
 import { setWaiting } from "../lib/waiting";
-import { SITE_URL, useSeo } from "../lib/seo";
+import { companyGuide } from "../lib/guide";
+import { COMPANY_SEO, SITE_URL, useSeo } from "../lib/seo";
 import { downloadCsv } from "../lib/csv";
 import type { Mine } from "../components/Layout";
 import { CompanyReports } from "../components/Reports";
+import { Guide } from "../components/Guide";
 import { LiveMap, type Pin } from "../components/LiveMap";
 import { riderLabel, stopPins, TripPlanner, tripRoad, TripStops } from "../components/Trip";
 import { DateTimeField, Dialog, Dropdown } from "../components/Pickers";
@@ -27,9 +29,9 @@ type Invite = { id: string; name: string; phone: string; email: string; token: s
 type Fleet = { company: Company; waiting: number; logsWaiting: number; reportsOpen?: number; riders: FleetRider[]; vehicles: Vehicle[]; invites: Invite[]; at: number };
 
 export function CompanyPage({ id, tab }: { id?: string; tab?: string }) {
-  useSeo(id ? { title: "Fleet control panel", noindex: true } : { title: "For delivery companies", path: "/company", description: "Register your delivery company's vehicles and riders, watch your fleet live, and get delivery jobs across Liberia." });
+  useSeo(id ? { title: "Fleet control panel", noindex: true } : COMPANY_SEO);
   const { user, ready } = useAuthState();
-  if (!id && authConfigured && ready && (!user || user.isAnonymous)) return <Welcome />;
+  if (!id && authConfigured && (ready ? !user || user.isAnonymous : !likelySignedIn())) return <Welcome />;
   return (
     <SignInGate reason="Sign in to register your delivery company or open its control panel.">{id === "new" ? <CompanyForm onDone={(newId) => navigate(`/company/${enc(newId)}`, { replace: true })} /> : id ? <Panel id={id} tab={tab ?? "map"} /> : <Companies />}</SignInGate>
   );
@@ -71,6 +73,7 @@ function Welcome() {
           Open the rider screen
         </Link>
       </p>
+      <Guide title="How to get started" content={companyGuide} />
     </div>
   );
 }

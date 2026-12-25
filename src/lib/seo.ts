@@ -1,20 +1,27 @@
 import { useEffect } from "react";
 export const SITE_URL = "https://send.auralr.com";
+/** The same app, opening on the company side. */
+export const COMPANY_URL = "https://delivery.auralr.com";
 export const SITE_NAME = "AuraSend";
-export const DEFAULT_TITLE = "AuraSend · Send a parcel across Liberia";
+export const DEFAULT_TITLE = "AuraSend · Parcel delivery in Monrovia and across Liberia";
 export const DEFAULT_DESCRIPTION =
   "Send a parcel with trusted delivery companies across Liberia. Choose pickup and drop-off, see the price, and follow your rider live.";
-export const DEFAULT_IMAGE = `${SITE_URL}/aura-icon-512.png`;
+export const DEFAULT_IMAGE = `${SITE_URL}/og.png`;
 const clip = (text: string, max: number) => (text.length <= max ? text : text.slice(0, max - 1).trimEnd() + "…");
 
-// Page-level search and share tags. The defaults match index.html, which is
-// what crawlers that don't run JavaScript see; product pages also get their
-// tags are set here when a page opens.
+export const COMPANY_SEO = {
+  title: "Delivery company software in Liberia",
+  path: `${COMPANY_URL}/`,
+  description: "Run your delivery company in Liberia from one screen: get delivery jobs, track riders and vehicles live, plan trips, and record cash, fuel and repairs.",
+};
 
+// Page-level search and share tags, set when a page opens. Crawlers that don't
+// run JavaScript read the same tags from scripts/prerender.mjs.
 
 export type Seo = {
   title?: string;
   description?: string;
+  /** A path on send.auralr.com, or a full address. */
   path?: string;
   image?: string;
   type?: "website";
@@ -60,7 +67,7 @@ function setJsonLd(data: Seo["jsonLd"]) {
 export function applySeo(seo: Seo = {}) {
   const title = seo.title ? `${clip(seo.title, 60)} · ${SITE_NAME}` : DEFAULT_TITLE;
   const description = clip(seo.description || DEFAULT_DESCRIPTION, 160);
-  const url = SITE_URL + (seo.path ?? location.pathname);
+  const url = seo.path?.startsWith("https:") ? seo.path : SITE_URL + (seo.path ?? location.pathname);
   const image = seo.image || DEFAULT_IMAGE;
   document.title = title;
   setMeta("name", "description", description);
@@ -71,7 +78,7 @@ export function applySeo(seo: Seo = {}) {
   setMeta("property", "og:url", url);
   setMeta("property", "og:image", image);
   setMeta("property", "og:type", "website");
-  setMeta("name", "twitter:card", "summary");
+  setMeta("name", "twitter:card", "summary_large_image");
   setMeta("name", "twitter:title", title);
   setMeta("name", "twitter:description", description);
   setMeta("name", "twitter:image", image);

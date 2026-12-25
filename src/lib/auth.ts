@@ -127,6 +127,9 @@ export function useUser() {
   return useAuthState().user;
 }
 
+/** Whether to expect an account while Firebase is still loading. */
+export const likelySignedIn = () => sandbox ? !!current : localStorage.getItem(FLAG) === "1";
+
 /** ready is false until Firebase has said whether someone is signed in. */
 export function useAuthState() {
   const [state, setState] = useState({ user: current, ready: ready || !authConfigured });

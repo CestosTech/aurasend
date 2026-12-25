@@ -1,4 +1,5 @@
 {
+  "buildCommand": "npm run build",
   "rewrites": [
     {
       "source": "/__/auth/:path*",
@@ -9,8 +10,38 @@
       "destination": "https://auraliberia.firebaseapp.com/__/firebase/:path*"
     },
     {
-      "source": "/((?!api/|__/|assets/).*)",
-      "destination": "/index.html"
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "delivery.auralr.com"
+        }
+      ],
+      "destination": "/companies.html"
+    },
+    {
+      "source": "/",
+      "destination": "/home.html"
+    },
+    {
+      "source": "/send",
+      "destination": "/home.html"
+    },
+    {
+      "source": "/company",
+      "destination": "/companies.html"
+    },
+    {
+      "source": "/terms",
+      "destination": "/terms.html"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/privacy.html"
+    },
+    {
+      "source": "/:page(deliveries|book|track|ride|company|join|team|admin|profile)/:rest*",
+      "destination": "/app.html"
     }
   ],
   "headers": [
@@ -76,6 +107,33 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/:page(deliveries|book|track|ride|join|team|admin|profile)/:rest*",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    },
+    {
+      "source": "/company/:rest+",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    },
+    {
+      "source": "/app.html",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
         }
       ]
     }
