@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Copy, LoaderCircle, MessageCircle, RotateCcw, Star } from "lucide-react";
 import { command, friendly, useRemote } from "../lib/api";
-import { useUser } from "../lib/auth";
+import { requireLogin, useUser } from "../lib/auth";
+import { claimDeliveries } from "../lib/people";
 import { useNearby } from "../lib/nearby";
 import { ios, standalone } from "../lib/pwa";
 import { Link, navigate } from "../lib/router";
@@ -18,7 +19,7 @@ import { Empty, Face, LiveNote, Progress, Reach, Section, SignInGate, Stops, use
 export function DeliveriesPage() {
   useSeo({ title: "Your deliveries", noindex: true });
   return (
-    <SignInGate reason="See the parcels you have sent and where they are.">
+    <SignInGate guests reason="See the parcels you have sent and where they are.">
       <List />
     </SignInGate>
   );
@@ -60,7 +61,7 @@ type Frame = { home?: string; onStatus?: (status: string) => void };
 export function DeliveryPage({ id, ...frame }: { id: string } & Frame) {
   useSeo({ title: "Your delivery", noindex: true });
   return (
-    <SignInGate reason="Sign in with the account that sent this parcel." guests={!!frame.home}>
+    <SignInGate reason="Sign in with the account that sent this parcel." guests>
       <Detail id={id} {...frame} />
     </SignInGate>
   );
@@ -74,7 +75,7 @@ function Detail({ id, home, onStatus }: { id: string } & Frame) {
   const dropCode = useRemote<{ code: string | null }>(live && d?.concurrent ? `/v1/rides/${enc(id)}/delivery-code` : null).data?.code;
   // Every delivery notification opens this page; a rider's job is on /ride.
   const uid = useUser()?.uid;
-  const mine = !d || d.riderId === uid;
+  const mine = !d || ![d.driverId, d.notifiedDriverId].includes(uid);
   useEffect(() => {
     if (uid && !mine && !home) navigate("/ride", { replace: true });
   }, [uid, mine, home]);
@@ -108,7 +109,7 @@ function Detail({ id, home, onStatus }: { id: string } & Frame) {
         tab?.close();
         throw e;
       });
-      const text = `Hello ${d.recipientName}, a parcel from ${d.riderName} is coming to you. Follow it here: ${location.origin}/track/${token}${byCompany && dropCode ? `\nGive the rider code ${dropCode} when you have the parcel in your hands.` : ""}`;
+      const text = `Hello${d.recipientName ? ` ${d.recipientName}` : ""}, a parcel from ${d.riderName} is coming to you. Follow it here: ${location.origin}/track/${token}${byCompany && dropCode ? `\nGive the rider code ${dropCode} when you have the parcel in your hands.` : ""}`;
       const link = whatsapp(d.recipientPhone, text);
       if (tab) {
         tab.opener = null;
@@ -138,8 +139,9 @@ function Detail({ id, home, onStatus }: { id: string } & Frame) {
           {d.eta && d.status === "in_progress" && <p className="mt-1">Arriving at about {clock(d.eta.arrivalAt)}.</p>}
           {!!d.eta?.stopsBefore && <p className="mt-1">Your rider has {otherStops(d.eta.stopsBefore)} before this drop-off.</p>}
           <Progress d={d} />
-          {live && d.driverId && <LiveNote live={!!d.driverLocation} seconds={d.driverLocation?.receivedAt && d.serverNow ? Math.max(0, Math.round((d.serverNow - d.driverLocation.receivedAt) / 1000)) : null} />}
+          {!d.unconfirmed && live && d.driverId && <LiveNote live={!!d.driverLocation} seconds={d.driverLocation?.receivedAt && d.serverNow ? Math.max(0, Math.round((d.serverNow - d.driverLocation.receivedAt) / 1000)) : null} />}
           {d.closedReason && <p className="mt-1 text-sm">{d.companyName}: {d.closedReason}</p>}
+          {d.cancelledBy === "unconfirmed" && <p className="mt-1 text-sm">You did not sign up in time, so we let the rider go. Send it again when you are ready.</p>}
           {d.status === "expired" && <p className="mt-1 text-sm text-muted">Nobody was free this time. Try again in a few minutes, or with another vehicle.</p>}
           {d.status === "search_decision" && (
             <div className="mt-3 space-y-3">
@@ -155,7 +157,8 @@ function Detail({ id, home, onStatus }: { id: string } & Frame) {
           )}
         </section>
 
-        {live && !home && <PushNudge />}
+        {d.unconfirmed && live && <SignUp d={d} reload={reload} />}
+        {live && !home && !d.unconfirmed && <PushNudge />}
 
         {d.driverProfile && live && (
           <Section title="Your rider">
@@ -186,13 +189,13 @@ function Detail({ id, home, onStatus }: { id: string } & Frame) {
           <section className="rounded-2xl bg-ink p-4 text-white sm:p-5">
             <p className="text-sm text-white/75">{collected ? "Delivery code" : "Pickup PIN"}</p>
             <p className="text-4xl font-extrabold tracking-[0.25em]">{collected ? dropCode : pin}</p>
-            <p className="mt-1 text-sm text-white/85">{collected ? `${d.recipientName} gives this to the rider once the parcel is in their hands.` : "Give this to the rider when you hand over the parcel, after checking the plate."}</p>
+            <p className="mt-1 text-sm text-white/85">{collected ? `${d.recipientName || "Whoever receives it"} gives this to the rider once the parcel is in their hands.` : "Give this to the rider when you hand over the parcel, after checking the plate."}</p>
           </section>
         )}
 
         {live && d.driverId && d.concurrent && (
           <Button tone="secondary" className="w-full" disabled={busy} onClick={share}>
-            <MessageCircle className="h-4 w-4" /> Send tracking to {d.recipientName}
+            <MessageCircle className="h-4 w-4" /> {d.recipientName ? `Send tracking to ${d.recipientName}` : "Share tracking"}
           </Button>
         )}
 
@@ -205,7 +208,7 @@ function Detail({ id, home, onStatus }: { id: string } & Frame) {
               ["Price", money(d.agreedPriceMinor ?? d.quotedFareMinor)],
               ["Paid by", d.payer === "recipient" ? "Recipient, at drop-off" : "Sender, at pickup"],
               ["Parcel", `${PARCELS.find((p) => p.value === d.parcelType)?.label ?? "Parcel"}, ${d.parcelSize}`],
-              ["Recipient", d.recipientName || "–"],
+              ["Recipient", d.recipientName || d.recipientPhone || "Not given"],
             ].map(([k, val]) => (
               <div key={k}>
                 <dt className="text-xs text-muted">{k}</dt>
@@ -277,5 +280,31 @@ function Rate({ id, name }: { id: string; name: string }) {
         </div>
       )}
     </Section>
+  );
+}
+
+/** A guest's order. The rider sets off once the sender has an account. */
+function SignUp({ d, reload }: { d: Delivery; reload: () => void }) {
+  const user = useUser();
+  const real = !!user && !user.isAnonymous;
+  const found = d.status === "accepted";
+  const ask = async () => (await requireLogin(found ? "Your rider is ready. Sign up and they set off right away." : "Sign up now and your rider can set off the moment we find one.")) && reload();
+  // Ask by itself once, the moment a rider is found.
+  useEffect(() => void (found && !real && ask()), [found]);
+  // Signed up already, but the order was not moved over (a lost connection).
+  useEffect(() => void (real && claimDeliveries().then(reload, () => {})), [real, found]);
+  const left = Math.max(0, Math.ceil(((d.confirmBy ?? 0) - (d.serverNow ?? 0)) / 1000));
+  return (
+    <section aria-live="polite" className={`space-y-3 rounded-2xl p-4 sm:p-5 ${found ? "bg-white ring-2 ring-flash" : "bg-flash/5"}`}>
+      <div>
+        <h2 className="text-lg font-extrabold">{real ? "Confirming your order…" : found ? "Sign up to confirm your rider" : "Save time while we look"}</h2>
+        {!real && <p className="text-sm text-muted">{found ? `${d.driverName?.split(" ")[0] || "Your rider"} sets off as soon as you do. We hold them for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}.` : "Sign up now, and your rider can set off the moment we find one."}</p>}
+      </div>
+      {!real && (
+        <Button className="w-full" tone={found ? undefined : "secondary"} onClick={() => void ask()}>
+          Sign up
+        </Button>
+      )}
+    </section>
   );
 }

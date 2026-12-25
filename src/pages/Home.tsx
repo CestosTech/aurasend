@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpDown, Bike, Car, ChevronRight, FileText, MapPin, Package, Shirt, Smartphone, Truck, Utensils } from "lucide-react";
 import { ApiError, command, friendly, useRemote } from "../lib/api";
-import { ensureAccount, requireLogin, useUser } from "../lib/auth";
+import { ensureAccount, useUser } from "../lib/auth";
 import type { Place, Point } from "../lib/maps";
 import { useNearby } from "../lib/nearby";
+import { rememberSender, savedSender, usePastRecipients } from "../lib/people";
 import { fullPhone, useContact } from "../lib/profile";
 import { Link, navigate } from "../lib/router";
 import { clock, enc, ENDED, km, minutes, money, newKey, PARCELS, sendAgain, SIZES, statusText, VEHICLES, type Delivery, type VehicleType } from "../lib/send";
@@ -18,7 +19,6 @@ type Quote = { route?: Delivery["route"]; id: string; fareMinor: number; tripSec
 const icons = { motorbike: Bike, kekeh: Bike, taxi: Car, suv: Truck };
 
 const kinds = { document: FileText, food: Utensils, clothing: Shirt, electronics: Smartphone, other: Package } as Record<string, typeof Bike>;
-const eatsSite = "https://eats.auralr.com";
 
 const getQuote = async (from: Stop, to: Stop, vehicleType: VehicleType, parcelSize: string) =>
   (await command<{ quote: Quote }>("/v1/rides/quote", { pickupCoords: from.coords, destinationCoords: to.coords, vehicleType, requestType: "delivery", parcelSize })).quote;
@@ -63,6 +63,8 @@ export function HomePage({ company, booking, onPlaced }: { company?: { id: strin
   const real = !!user && !user.isAnonymous;
   // The dispatcher is not the sender, so their own details stay out of the form.
   const contact = useContact(real && !company).data?.details;
+  const people = usePastRecipients(!!user, company?.id);
+  const [device] = useState(() => (company ? null : savedSender()));
   // "Send again" fills in a past delivery; the person checks it before accepting a price.
   const [past] = useState(() => sendAgain.from);
   useEffect(() => void (sendAgain.from = null), []);
@@ -91,8 +93,12 @@ export function HomePage({ company, booking, onPlaced }: { company?: { id: strin
 
   // The saved profile fills in the sender, without replacing what was typed.
   useEffect(() => {
-    if (contact) setForm((f) => ({ ...f, senderName: f.senderName || contact.name || "", senderPhone: f.senderPhone || contact.phone || "" }));
-  }, [contact]);
+    // An account's own details win over what this phone remembers.
+    if (company || (real && contact === undefined)) return;
+    const name = contact?.name || device?.name || "";
+    const phone = contact?.phone || device?.phone || "";
+    setForm((f) => ({ ...f, senderName: f.senderName || name, senderPhone: f.senderPhone || phone }));
+  }, [contact, real]);
 
   // Prices for every vehicle, again whenever the trip changes or they run out.
   useEffect(() => {
@@ -130,10 +136,9 @@ export function HomePage({ company, booking, onPlaced }: { company?: { id: strin
     if (!form.parcelType) return setError("Choose what you're sending, at the top.");
     if (!from.address.trim() || !to.address.trim()) return setError("Describe both places: a street or landmark the rider can find.");
     if (!form.senderName.trim() || !senderPhone) return setError("Add the sender's name and a phone number, for example 0770 400 338.");
-    if (!form.recipientName.trim() || !recipientPhone) return setError("Add the recipient's name and a phone number, for example 0770 400 338.");
+    if (recipientPhone === null || (!recipientPhone && form.recipientPhone.trim())) return setError("Check the recipient's phone number, for example 0770 400 338, or leave it empty.");
     if (badPrice) return setError("Enter a price between US$0.50 and US$1,000.");
     setError(null);
-    if (!booking && !(await requireLogin("Sign in to request a rider. You'll follow the parcel from your account."))) return;
     setBusy(true);
     let quoteId = quote.id;
     try {
@@ -165,6 +170,7 @@ export function HomePage({ company, booking, onPlaced }: { company?: { id: strin
     if (request.current.body !== text) request.current = { body: text, key: newKey() };
     try {
       const { ride } = await command<{ ride: Delivery }>(company ? `/v1/delivery-companies/${enc(company.id)}/orders` : booking ? `/v1/delivery-companies/${enc(booking.id)}/book` : "/v1/rides", body, request.current.key);
+      if (!company) void rememberSender({ name: form.senderName.trim(), phone: senderPhone }, real).catch(() => {});
       if (onPlaced) onPlaced(ride.id);
       else navigate(`/deliveries/${enc(ride.id)}`);
     } catch (e) {
@@ -185,7 +191,7 @@ export function HomePage({ company, booking, onPlaced }: { company?: { id: strin
     <>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,27rem)_1fr] lg:items-start">
         <div className="space-y-4">
-          {!company && <Moving signedIn={booking ? !!user : real} booking={booking} />}
+          {!company && <Moving signedIn={!!user} booking={booking} />}
           <section className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-line sm:p-5">
             {company && (
               <p className="text-sm">
@@ -205,14 +211,6 @@ export function HomePage({ company, booking, onPlaced }: { company?: { id: strin
                 );
               })}
             </div>
-            {food && !own && (
-              <p className="fx-rise rounded-xl bg-gold/15 px-3 py-2.5 text-sm">
-                We collect food that is already ordered or cooked. Still choosing?{" "}
-                <a href={eatsSite} className="font-bold underline">
-                  Order on AuraEats
-                </a>
-              </p>
-            )}
             <StopField name="pickup" prompt={food ? "Choose the restaurant or kitchen" : "Choose pickup"} stop={from} tone="text-ok" onPick={() => setPicking("pickup")} onAddress={(address) => setFrom((s) => s && { ...s, address })} />
             {from && to && (
               <button type="button" onClick={() => (setFrom(to), setTo(from))} className="mx-auto flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold text-flash-dark hover:bg-flash/8">
@@ -263,7 +261,7 @@ export function HomePage({ company, booking, onPlaced }: { company?: { id: strin
                 void send();
               }}
             >
-              <h2 className="text-lg font-extrabold">Who is it from and for?</h2>
+              <h2 className="text-lg font-extrabold">Who is sending it?</h2>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Sender's name">
                   <input autoComplete="name" maxLength={100} value={form.senderName} onChange={(e) => patch({ senderName: e.target.value })} className={inputClass} />
@@ -271,12 +269,36 @@ export function HomePage({ company, booking, onPlaced }: { company?: { id: strin
                 <Field label="Sender's phone">
                   <input type="tel" autoComplete="tel" maxLength={25} placeholder="0770 400 338" value={form.senderPhone} onChange={(e) => patch({ senderPhone: e.target.value })} className={inputClass} />
                 </Field>
+              </div>
+              <div className="space-y-3">
+                <div>
+                  <h3 className="font-bold">Recipient (optional)</h3>
+                  <p className="text-sm text-muted">Leave this empty if you would rather arrange the drop-off yourself.</p>
+                </div>
+                {!!people.length && (
+                  <div role="group" aria-label="People you have sent to" className="-mx-1 flex gap-2 overflow-x-auto px-1 py-1 [scrollbar-width:none]">
+                    {people.map((p) => {
+                      const on = fullPhone(form.recipientPhone) === p.phone && form.recipientName.trim() === p.name;
+                      return (
+                        <button key={p.phone} type="button" aria-pressed={on} onClick={() => patch(on ? { recipientName: "", recipientPhone: "" } : { recipientName: p.name, recipientPhone: p.phone })} className={`flex shrink-0 items-center gap-2 rounded-full py-1.5 pr-4 pl-1.5 text-left text-sm ring-1 ${on ? "bg-flash/8 ring-2 ring-flash" : "ring-line hover:ring-ink"}`}>
+                          <span aria-hidden className="grid h-8 w-8 place-items-center rounded-full bg-flash/10 font-bold text-flash-dark">{p.name[0].toUpperCase()}</span>
+                          <span>
+                            <span className="block max-w-36 truncate font-semibold">{p.name}</span>
+                            <span className="block text-xs text-muted">{p.phone}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Recipient's name">
                   <input maxLength={100} value={form.recipientName} onChange={(e) => patch({ recipientName: e.target.value })} className={inputClass} />
                 </Field>
                 <Field label="Recipient's phone">
                   <input type="tel" maxLength={25} placeholder="0880 123 456" value={form.recipientPhone} onChange={(e) => patch({ recipientPhone: e.target.value })} className={inputClass} />
                 </Field>
+                </div>
               </div>
               <Field label="Note for the rider (optional)">
                 <input maxLength={300} placeholder={food ? "Order number, name on the order, keep upright" : "Fragile, blue gate, call on arrival"} value={form.notes} onChange={(e) => patch({ notes: e.target.value })} className={inputClass} />

@@ -47,6 +47,20 @@ let ready = false;
 const listeners = new Set<(u: User | null) => void>();
 const FLAG = "aura_send_signed_in";
 
+function publish(u: User | null) {
+  current = u;
+  ready = true;
+  if (u) localStorage.setItem(FLAG, "1");
+  else localStorage.removeItem(FLAG);
+  listeners.forEach((l) => l(u));
+}
+
+/** What a guest leaves behind is moved to their real account before any page
+ * sees that account, so nothing on screen goes missing. */
+export const beforeWelcome = new Set<(guestToken: string | null) => Promise<unknown>>();
+let settling = false;
+const settle = (guestToken: string | null) => Promise.race([Promise.allSettled([...beforeWelcome].map((run) => run(guestToken))), new Promise((done) => setTimeout(done, 3000))]);
+
 /** The Firebase app, set up on first use (shared with push). */
 export async function firebaseApp() {
   const { initializeApp, getApps, getApp } = await import("firebase/app");
@@ -61,11 +75,7 @@ export function getAuthClient() {
     const app = getApps().length ? getApp() : initializeApp(config);
     const auth = authModule.getAuth(app);
     authModule.onAuthStateChanged(auth, (u) => {
-      current = u;
-      ready = true;
-      if (u) localStorage.setItem(FLAG, "1");
-      else localStorage.removeItem(FLAG);
-      listeners.forEach((l) => l(u));
+      if (!settling) publish(u);
     });
     return auth;
   })();
@@ -135,6 +145,11 @@ export async function signInWithGoogle() {
   if (sandbox) {
     const name = window.prompt("Sandbox account name (for example: customer, company, admin or rider)", "customer")?.trim();
     if (!name) throw Object.assign(new Error("closed"), { code: "auth/popup-closed-by-user" });
+    const token = current?.isAnonymous ? await current.getIdToken() : null;
+    if (token) {
+      current = sandboxUser(name);
+      await settle(token);
+    }
     return setSandbox(name)!;
   }
   const auth = await getAuthClient();
@@ -142,17 +157,28 @@ export async function signInWithGoogle() {
   const provider = new GoogleAuthProvider();
   const guest = auth.currentUser?.isAnonymous ? auth.currentUser : null;
   if (!guest) return (await signInWithPopup(auth, provider)).user;
-  // A guest who signs in keeps the same account (and the orders they placed).
+  settling = true;
   try {
-    const user = (await linkWithPopup(guest, provider)).user;
-    listeners.forEach((l) => l(user));
-    return user;
-  } catch (e) {
-    // That Google account already has an Aura account: switch to it. Orders placed
-    // as a guest stay with the guest account.
-    const credential = (e as { code?: string }).code === "auth/credential-already-in-use" ? GoogleAuthProvider.credentialFromError(e as never) : null;
-    if (!credential) throw e;
-    return (await signInWithCredential(auth, credential)).user;
+    // A guest who signs in keeps the same account (and the orders they placed).
+    try {
+      const { user } = await linkWithPopup(guest, provider);
+      // The old token still says "guest".
+      await user.getIdToken(true);
+      await settle(null);
+      return user;
+    } catch (e) {
+      // That Google account already has an Aura account: switch to it, and bring
+      // the open orders along.
+      const credential = (e as { code?: string }).code === "auth/credential-already-in-use" ? GoogleAuthProvider.credentialFromError(e as never) : null;
+      if (!credential) throw e;
+      const guestToken = await guest.getIdToken().catch(() => null);
+      const { user } = await signInWithCredential(auth, credential);
+      await settle(guestToken);
+      return user;
+    }
+  } finally {
+    settling = false;
+    publish(auth.currentUser);
   }
 }
 

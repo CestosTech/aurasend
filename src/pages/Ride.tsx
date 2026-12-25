@@ -369,10 +369,12 @@ function JobCard({ job, companyId, companyPhone, busy, run }: { job: Delivery; c
     accepted: { title: "Job accepted", label: "Start, going to pickup", action: "driver_en_route" },
     driver_en_route: { title: "Go to the pickup", label: "I'm at the pickup", action: "driver_arrived" },
     driver_arrived: { title: "Collect the parcel", label: "Parcel collected", action: "in_progress", code: "Pickup PIN", hint: "The sender has a 4-digit PIN." },
-    in_progress: { title: "Take it to the drop-off", label: "Parcel delivered", action: "completed", code: "Delivery code", hint: `${job.recipientName || "The recipient"} has a 4-digit code.` },
+    in_progress: { title: "Take it to the drop-off", label: "Parcel delivered", action: "completed", code: "Delivery code", hint: job.recipientName ? `${job.recipientName} has a 4-digit code.` : "Whoever receives it has a 4-digit code. The sender has it too." },
   }[job.status] as { title: string; label: string; action: string; code?: string; hint?: string } | undefined;
   const collected = job.status === "in_progress";
-  const person = collected ? { name: job.recipientName || "Recipient", phone: job.recipientPhone } : { name: job.riderName || "Sender", phone: job.riderPhone };
+  // No recipient given: the sender arranges the drop-off.
+  const toSender = !collected || !job.recipientPhone;
+  const person = !toSender ? { name: job.recipientName || "Recipient", phone: job.recipientPhone } : { name: job.riderName || "Sender", phone: job.riderPhone };
   const collectHere = job.payer === "recipient" ? collected : !collected;
   // Parcels sent from the main Aura app have no recipient code.
   const needsCode = !!step?.code && (!collected || !!job.concurrent);
@@ -386,7 +388,7 @@ function JobCard({ job, companyId, companyPhone, busy, run }: { job: Delivery; c
       <Stops from={job.pickupAddress} to={job.destinationAddress} />
       <div className="flex items-center gap-3 rounded-xl bg-page p-3">
         <span className="min-w-0 flex-1">
-          <span className="block text-xs text-muted">{collected ? "Recipient" : "Sender"}</span>
+          <span className="block text-xs text-muted">{!toSender ? "Recipient" : collected ? "Sender, who arranges the drop-off" : "Sender"}</span>
           <span className="block truncate font-bold">{person.name}</span>
         </span>
         <Reach name={person.name} phone={person.phone} />
@@ -397,8 +399,9 @@ function JobCard({ job, companyId, companyPhone, busy, run }: { job: Delivery; c
       <p className="text-sm">
         {parcelText(job)}. {job.notes}
       </p>
-      <p className={`rounded-xl p-3 text-sm font-semibold ${collectHere ? "bg-gold/20" : "bg-page"}`}>{collectHere ? `Collect ${price} from ${person.name} here.` : job.payer === "recipient" ? `The recipient pays ${price} at drop-off.` : "Already paid at pickup."}</p>
-      {step && (
+      <p className={`rounded-xl p-3 text-sm font-semibold ${collectHere ? "bg-gold/20" : "bg-page"}`}>{collectHere ? `Collect ${price} from ${collected ? job.recipientName || "whoever receives it" : person.name} here.` : job.payer === "recipient" ? `The recipient pays ${price} at drop-off.` : "Already paid at pickup."}</p>
+      {job.unconfirmed && <p role="status" className="rounded-xl bg-flash/8 p-3 text-sm font-semibold text-flash-dark">Wait here. The customer is confirming now, and this takes three minutes at most. We tell you when to set off.</p>}
+      {step && !job.unconfirmed && (
         <form
           className="space-y-3"
           onSubmit={(e) => {

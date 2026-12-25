@@ -342,8 +342,8 @@ function JobView({ job, send }: { job: Job; send: Send }) {
       {live && (
         <>
           <div className="flex items-center justify-between gap-2">
-            <span>{collected ? "Recipient" : "Sender"}</span>
-            <Reach name={collected ? job.recipientName ?? "" : job.customerName} phone={collected ? job.recipientPhone : job.customerPhone} />
+            <span>{collected && job.recipientPhone ? "Recipient" : "Sender"}</span>
+            <Reach name={collected && job.recipientPhone ? job.recipientName ?? "" : job.customerName} phone={(collected && job.recipientPhone) || job.customerPhone} />
           </div>
           {collected ? (
             <div className="flex flex-wrap gap-2">

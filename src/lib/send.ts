@@ -50,6 +50,11 @@ export type Delivery = {
   companyId?: string | null;
   companyName?: string | null;
   concurrent?: boolean;
+  /** A guest's order: the rider waits until they sign up, or until confirmBy. */
+  unconfirmed?: boolean;
+  confirmBy?: number | null;
+  cancelledBy?: string;
+  notifiedDriverId?: string | null;
   onlyCompanyId?: string;
   dispatch?: "auto" | "manual";
   riderId: string;
