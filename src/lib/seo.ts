@@ -9,6 +9,11 @@ export const DEFAULT_DESCRIPTION =
 export const DEFAULT_IMAGE = `${SITE_URL}/og.png`;
 const clip = (text: string, max: number) => (text.length <= max ? text : text.slice(0, max - 1).trimEnd() + "…");
 
+export const ABOUT_SEO = {
+  title: "How parcel delivery works in Liberia",
+  path: "/about",
+  description: "AuraSend finds a nearby rider to carry your parcel in Liberia. See the price before you ask, pay the rider directly, and follow the delivery live.",
+};
 export const COMPANY_SEO = {
   title: "Delivery company software in Liberia",
   path: `${COMPANY_URL}/`,

@@ -61,11 +61,12 @@ function head(html, { title, description, url, noindex, ld }) {
 }
 
 const home = await draw("https://send.auralr.com/");
-const { SITE_URL, COMPANY_URL, SITE_NAME, SUPPORT_EMAIL, DEFAULT_TITLE, DEFAULT_DESCRIPTION, DEFAULT_IMAGE, COMPANY_SEO, customerGuide, companyGuide, legal } = home;
+const { SITE_URL, COMPANY_URL, SITE_NAME, SUPPORT_EMAIL, DEFAULT_TITLE, DEFAULT_DESCRIPTION, DEFAULT_IMAGE, ABOUT_SEO, COMPANY_SEO, customerGuide, companyGuide, legal } = home;
+const about = await draw(`${SITE_URL}/about`);
 const companies = await draw(`${COMPANY_URL}/`);
 
 const org = { "@type": "Organization", "@id": "https://auralr.com/#organization", name: "Aura", url: "https://auralr.com/", logo: `${SITE_URL}/aura-icon-512.png`, email: SUPPORT_EMAIL, areaServed: { "@type": "Country", name: "Liberia" } };
-const faq = (url, guide) => ({ "@type": "FAQPage", "@id": `${url}/#questions`, mainEntity: guide.questions.map(({ q, a }) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) });
+const faq = (url, guide) => ({ "@type": "FAQPage", "@id": `${url}#questions`, mainEntity: guide.questions.map(({ q, a }) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) });
 const graph = (...nodes) => ({ "@context": "https://schema.org", "@graph": [org, ...nodes] });
 const site = { "@type": "WebSite", "@id": `${SITE_URL}/#website`, name: SITE_NAME, url: `${SITE_URL}/`, inLanguage: "en", publisher: { "@id": org["@id"] } };
 const service = { "@type": "Service", "@id": `${SITE_URL}/#service`, name: SITE_NAME, serviceType: "Parcel delivery", url: `${SITE_URL}/`, description: DEFAULT_DESCRIPTION, image: DEFAULT_IMAGE, provider: { "@id": org["@id"] }, areaServed: { "@type": "Country", name: "Liberia" }, availableChannel: { "@type": "ServiceChannel", serviceUrl: `${SITE_URL}/` } };
@@ -83,13 +84,14 @@ const shell = head(template, { title: SITE_NAME, description: DEFAULT_DESCRIPTIO
 
 const list = (guide) => [...guide.steps.map((s, i) => `${i + 1}. ${s.title}: ${s.text}`), "", ...guide.questions.flatMap(({ q, a }) => [`### ${q}`, "", a, ""])].join("\n");
 const files = {
-  "home.html": page(home, ["/", "/send"])(head(template, { title: DEFAULT_TITLE, description: DEFAULT_DESCRIPTION, url: `${SITE_URL}/`, ld: graph(site, service, faq(SITE_URL, customerGuide)) })),
-  "companies.html": page(companies, ["/", "/company"])(head(template, { title: `${COMPANY_SEO.title} · ${SITE_NAME}`, description: COMPANY_SEO.description, url: `${COMPANY_URL}/`, ld: graph(software, faq(COMPANY_URL, companyGuide)) })),
+  "home.html": page(home, ["/", "/send"])(head(template, { title: DEFAULT_TITLE, description: DEFAULT_DESCRIPTION, url: `${SITE_URL}/`, ld: graph(site, service) })),
+  "about.html": page(about, ["/about"])(head(template, { title: `${ABOUT_SEO.title} · ${SITE_NAME}`, description: ABOUT_SEO.description, url: `${SITE_URL}/about`, ld: graph(site, service, faq(`${SITE_URL}/about`, customerGuide)) })),
+  "companies.html": page(companies, ["/", "/company"])(head(template, { title: `${COMPANY_SEO.title} · ${SITE_NAME}`, description: COMPANY_SEO.description, url: `${COMPANY_URL}/`, ld: graph(software, faq(`${COMPANY_URL}/`, companyGuide)) })),
   "terms.html": await legalPage("terms"),
   "privacy.html": await legalPage("privacy"),
   "app.html": shell,
   "404.html": shell,
-  "sitemap.xml": `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[`${SITE_URL}/`, `${COMPANY_URL}/`, `${SITE_URL}/terms`, `${SITE_URL}/privacy`].map((u) => `  <url><loc>${u}</loc></url>`).join("\n")}\n</urlset>\n`,
+  "sitemap.xml": `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[`${SITE_URL}/`, `${SITE_URL}/about`, `${COMPANY_URL}/`, `${SITE_URL}/terms`, `${SITE_URL}/privacy`].map((u) => `  <url><loc>${u}</loc></url>`).join("\n")}\n</urlset>\n`,
   "llms.txt": `# ${SITE_NAME}
 
 > ${DEFAULT_DESCRIPTION}
@@ -97,6 +99,7 @@ const files = {
 ${SITE_NAME} is run by Aura (https://auralr.com) and works in Liberia. Prices are in US dollars.
 
 - [Send a parcel](${SITE_URL}/): for customers
+- [About AuraSend](${SITE_URL}/about): how it works and common questions
 - [For delivery companies](${COMPANY_URL}/): register a company, its vehicles and its riders
 - [Terms](${SITE_URL}/terms)
 - [Privacy](${SITE_URL}/privacy)

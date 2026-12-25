@@ -8,9 +8,7 @@ import { rememberSender, savedSender, usePastRecipients } from "../lib/people";
 import { fullPhone, useContact } from "../lib/profile";
 import { Link, navigate } from "../lib/router";
 import { clock, enc, ENDED, km, minutes, money, newKey, PARCELS, sendAgain, SIZES, statusText, VEHICLES, type Delivery, type VehicleType } from "../lib/send";
-import { customerGuide } from "../lib/guide";
 import { useSeo } from "../lib/seo";
-import { Guide } from "../components/Guide";
 import { LiveMap, type Pin } from "../components/LiveMap";
 import { Busy, Button, Chips, Field, inputClass, Notice } from "../components/forms";
 
@@ -325,7 +323,6 @@ export function HomePage({ company, booking, onPlaced }: { company?: { id: strin
         </div>
         <LiveMap label="Pickup and drop-off map" pins={pins} road={from && to ? { trip: Object.values(quotes ?? {})[0]?.route?.polyline?.encodedPolyline } : undefined} className={`order-first -mx-3 -mt-4 sm:-mx-4 ${from && to ? "h-[36dvh] min-h-60" : "h-[44dvh] min-h-72"} lg:sticky lg:top-20 lg:order-none lg:m-0 lg:h-[calc(100dvh-6.5rem)] lg:rounded-2xl lg:ring-1 lg:ring-line`} />
       </div>
-      {!own && !real && <Guide title="How AuraSend works" content={customerGuide} />}
       {picking && (
         <Suspense fallback={null}>
           <PlacePicker

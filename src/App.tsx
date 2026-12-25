@@ -3,6 +3,7 @@ import { Empty } from "./components/ui";
 import { usePageMotion } from "./lib/motion";
 import { Link, useLocation } from "./lib/router";
 import { companySite, sendPath } from "./lib/start";
+import { AboutPage } from "./pages/About";
 import { AdminPage } from "./pages/Admin";
 import { BookPage } from "./pages/Book";
 import { CompanyPage } from "./pages/Company";
@@ -28,6 +29,7 @@ function Route() {
   if (page === "team") return <JoinTeamPage />;
   if (page === "admin") return <AdminPage />;
   if (page === "profile") return <ProfilePage />;
+  if (page === "about") return <AboutPage />;
   if (page === "terms" || page === "privacy") return <LegalPage privacy={page === "privacy"} />;
   return (
     <Empty title="Page not found">
